@@ -21,3 +21,10 @@ export type FilterAssetType =
   | 'bank'
   | 'gold'
   | 'dollar';
+
+export type BalanceViewType =
+  | 'Toplam (TL)'
+  | 'Nakit'
+  | 'Banka'
+  | 'Altın'
+  | 'Dolar';

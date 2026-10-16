@@ -1,0 +1,211 @@
+import type { Wallet } from '../types/wallet';
+import type { Transaction } from '../types/transaction';
+import type { CrossWalletTransferForm } from '../types/transferForm';
+
+import { parseAmount } from '../utils/currency';
+import { formatDate, formatTime } from '../utils/date';
+
+export type CrossWalletTransferResult =
+  | {
+      success: true;
+      wallets: Wallet[];
+    }
+  | {
+      success: false;
+      error: string;
+    };
+
+export const createCrossWalletTransfer = (
+  wallets: Wallet[],
+  activeWalletId: string,
+  form: CrossWalletTransferForm
+): CrossWalletTransferResult => {
+  const amount = parseAmount(form.amount);
+
+  if (amount <= 0) {
+    return {
+      success: false,
+      error: 'Geçerli bir tutar girin.',
+    };
+  }
+
+  if (!form.targetWalletId) {
+    return {
+      success: false,
+      error: 'Hedef cüzdan seçin.',
+    };
+  }
+
+  if (form.targetWalletId === activeWalletId) {
+    return {
+      success: false,
+      error: 'Kaynak ve hedef cüzdan aynı olamaz.',
+    };
+  }
+
+  const sourceWallet = wallets.find(
+    wallet => wallet.id === activeWalletId
+  );
+
+  if (!sourceWallet) {
+    return {
+      success: false,
+      error: 'Kaynak cüzdan bulunamadı.',
+    };
+  }
+
+  const targetWallet = wallets.find(
+    wallet => wallet.id === form.targetWalletId
+  );
+
+  if (!targetWallet) {
+    return {
+      success: false,
+      error: 'Hedef cüzdan bulunamadı.',
+    };
+  }
+
+  const sourceAssets = JSON.parse(
+    JSON.stringify(sourceWallet.assets)
+  );
+
+  const targetAssets = JSON.parse(
+    JSON.stringify(targetWallet.assets)
+  );
+
+  // Kaynak hesaptan parayı düş
+  if (form.fromAsset === 'bank') {
+    if (!form.fromBankId) {
+      return {
+        success: false,
+        error: 'Kaynak banka hesabı seçilmedi.',
+      };
+    }
+
+    const sourceBank = sourceAssets.banks.find(
+      (bank: {
+        id: string;
+        name: string;
+        amount: number;
+      }) => bank.id === form.fromBankId
+    );
+
+    if (!sourceBank) {
+      return {
+        success: false,
+        error: 'Kaynak banka hesabı bulunamadı.',
+      };
+    }
+
+    if (sourceBank.amount < amount) {
+      return {
+        success: false,
+        error: `${sourceBank.name ?? 'Banka'} hesabında yeterli bakiye yok.`,
+      };
+    }
+
+    sourceBank.amount -= amount;
+  } else {
+    if (sourceAssets.cash < amount) {
+      return {
+        success: false,
+        error: 'Yeterli nakit yok.',
+      };
+    }
+
+    sourceAssets.cash -= amount;
+  }
+
+  // Şu anki uygulama davranışını koruyoruz:
+  // hedef cüzdana gelen para nakde ekleniyor.
+  targetAssets.cash += amount;
+
+  const now = new Date();
+
+  const date = formatDate(now);
+  const time = formatTime(now);
+
+  const groupId = Math.random().toString();
+
+  const sourceTransaction: Transaction = {
+    id: Math.random().toString(),
+    groupId,
+
+    type: 'gider',
+    assetType: form.fromAsset,
+
+    selectedBankId:
+      form.fromAsset === 'bank'
+        ? form.fromBankId
+        : null,
+
+    category: 'Cüzdan Transferi',
+
+    txName: `${targetWallet.name} Cüzdanına Aktarım`,
+    description: form.description,
+
+    amount,
+    date,
+    time,
+
+    remainingBalance:
+      form.fromAsset === 'bank'
+        ? sourceAssets.banks.find(
+            (bank: { id: string }) =>
+              bank.id === form.fromBankId
+          )?.amount ?? 0
+        : sourceAssets.cash,
+  };
+
+  const targetTransaction: Transaction = {
+    id: Math.random().toString(),
+    groupId,
+
+    type: 'gelir',
+    assetType: 'cash',
+
+    selectedBankId: null,
+
+    category: 'Cüzdan Transferi',
+
+    txName: `${sourceWallet.name} Cüzdanından Gelen`,
+    description: form.description,
+
+    amount,
+    date,
+    time,
+
+    remainingBalance: targetAssets.cash,
+  };
+
+  const updatedWallets = wallets.map(wallet => {
+    if (wallet.id === sourceWallet.id) {
+      return {
+        ...wallet,
+        assets: sourceAssets,
+        transactions: [
+          sourceTransaction,
+          ...wallet.transactions,
+        ],
+      };
+    }
+
+    if (wallet.id === targetWallet.id) {
+      return {
+        ...wallet,
+        assets: targetAssets,
+        transactions: [
+          targetTransaction,
+          ...wallet.transactions,
+        ],
+      };
+    }
+
+    return wallet;
+  });
+
+  return {
+    success: true,
+    wallets: updatedWallets,
+  };
+};

@@ -1,33 +1,23 @@
 import React, { useState, useEffect } from 'react';
+import { View, Alert, BackHandler } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
 import {
-  View, SafeAreaView,
-  Alert, useColorScheme, Platform, StatusBar, BackHandler
-} from 'react-native';
-import {
-  loadAppData,
-  saveAppData,
-} from '../src/services/storageService';
-import {
-  updateWalletById,
   createWallet,
   createAssetsFromSetup,
   deleteWalletById,
   findRemovedBanksInUse,
+  findNegativeAssetInputs,
+  walletToSetupForm,
 } from '../src/services/walletService';
 import {
   deleteTransactionAcrossWallets,
   editTransaction,
-  createStandardTransaction,
-  createAccountTransfer,
-  createInvestmentPurchase,
-  createExchangeSale,
+  addTransactionFromForm,
 } from '../src/services/transactionService';
-import {
-  validateNewTransaction,
-} from '../src/services/transactionValidationService';
-import {
-  createCrossWalletTransfer,
-} from '../src/services/crossWalletTransferService';
+import { createCrossWalletTransfer } from '../src/services/crossWalletTransferService';
+import { exportBackup, pickBackup } from '../src/services/backupService';
+import type { StoredAppData } from '../src/services/storageService';
 
 import Header from '../src/components/common/Header';
 import BalanceCard from '../src/components/wallet/BalanceCard';
@@ -42,106 +32,90 @@ import ProfileEditModal from '../src/components/wallet/ProfileEditModal';
 import WalletDrawer from '../src/components/wallet/WalletDrawer';
 import NewTransactionModal from '../src/components/transaction/new/NewTransactionModal';
 import ExitConfirmModal from '../src/components/common/ExitConfirmModal';
+import BackupReminderBanner from '../src/components/common/BackupReminderBanner';
 
 import WalletSetupScreen from '../src/screens/WalletSetupScreen';
+import DataLoadErrorScreen from '../src/screens/DataLoadErrorScreen';
 
+import useAppData from '../src/hooks/useAppData';
+import useBackupReminder from '../src/hooks/useBackupReminder';
+import useFilterState from '../src/hooks/useFilterState';
+import useThemeColors from '../src/hooks/useThemeColors';
 import useTransactionFilter from '../src/hooks/useTransactionFilter';
 
-import type { Wallet } from '../src/types/wallet';
 import type { Transaction } from '../src/types/transaction';
 import type { NewTransactionForm } from '../src/types/transactionForm';
-import type {
-  WalletSetupForm,
-  ProfileEditForm,
-} from '../src/types/walletForm';
+import type { WalletSetupForm, ProfileEditForm } from '../src/types/walletForm';
 import type { CrossWalletTransferForm } from '../src/types/transferForm';
-import type {
-  AppTheme,
-  CustomColors,
-  SortOption,
-  FilterAssetType,
-  BalanceViewType,
-} from '../src/types/ui';
+import type { BalanceViewType } from '../src/types/ui';
 
-import {
-  formatAmount,
-  formatAssetAmount,
-  toInputAmount,
-} from '../src/utils/currency';
+import { formatAmount, formatAssetAmount } from '../src/utils/currency';
 import {
   createInitialTransactionForm,
   createInitialWalletSetupForm,
   createInitialCrossWalletTransferForm,
 } from '../src/utils/formDefaults';
 
-import { COLORS } from '../src/constants/colors';
-
-
-const STATUSBAR_HEIGHT =
-  Platform.OS === 'android'
-  ? (StatusBar.currentHeight ?? 0)
-  : 0;
-
 export default function App() {
-  const systemColorScheme = useColorScheme();
+  // --- KALICI VERİ (cüzdanlar, tema) ---
+  const {
+    isDataLoaded,
+    loadError,
+    reload,
+    applyData,
 
-  // --- DURUM YÖNETİMİ (STATE) ---
-  const [isDataLoaded, setIsDataLoaded] = useState(false);
-  const [wallets, setWallets] = useState<Wallet[]>([]);
-  const [activeWalletId, setActiveWalletId] = useState<string | null>(null);
-  const [appTheme, setAppTheme] = useState<AppTheme>('system');
-  const [customColors, setCustomColors] = useState<CustomColors>({ bg: '#0F172A', btn: '#14B8A6' });
+    wallets,
+    setWallets,
 
-  // Arayüz Modalları
+    activeWalletId,
+    setActiveWalletId,
+    activeWallet,
+    assets,
+    transactions,
+    updateActiveWallet,
+
+    appTheme,
+    setAppTheme,
+    customColors,
+    setCustomColors,
+  } = useAppData();
+
+  const t = useThemeColors(appTheme, customColors);
+  const filters = useFilterState();
+  const backupReminder = useBackupReminder(wallets);
+
+  // --- EKRAN VE PENCERE DURUMLARI ---
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+  const [showWalletOptions, setShowWalletOptions] = useState(false);
   const [isSetupVisible, setIsSetupVisible] = useState(false);
   const [isEditingAssets, setIsEditingAssets] = useState(false);
   const [isProfileModalVisible, setIsProfileModalVisible] = useState(false);
   const [isModalVisible, setIsModalVisible] = useState(false);
   const [isBalanceModalVisible, setIsBalanceModalVisible] = useState(false);
+  const [isDetailsVisible, setIsDetailsVisible] = useState(false);
   const [isEditTxModalVisible, setIsEditTxModalVisible] = useState(false);
   const [isCrossWalletModalVisible, setIsCrossWalletModalVisible] = useState(false);
-  const [showExitConfirm, setShowExitConfirm] = useState(false); // V0.8.2 Çıkış Uyarı Modalı
+  const [showExitConfirm, setShowExitConfirm] = useState(false);
   const [balanceViewType, setBalanceViewType] = useState<BalanceViewType>('Toplam (TL)');
-  const [showWalletOptions, setShowWalletOptions] = useState(false);
 
-  // Arama, Filtre ve Sıralama
-  const [searchQuery, setSearchQuery] = useState('');
-  const [isFilterModalVisible, setIsFilterModalVisible] = useState(false);
-  const [sortOption, setSortOption] = useState<SortOption>('default');
-  const [filterCats, setFilterCats] = useState<string[]>([]);
-  const [filterAssets, setFilterAssets] = useState<FilterAssetType[]>([]);
-  const [filterDate, setFilterDate] = useState<Date | null>(null);
-
-  const [tempSortOption, setTempSortOption] = useState<SortOption>('default');
-  const [tempFilterCats, setTempFilterCats] = useState<string[]>([]);
-  const [tempFilterAssets, setTempFilterAssets] = useState<FilterAssetType[]>([]);
-  const [tempFilterDate, setTempFilterDate] = useState<Date | null>(null);
-  const [showFilterDatePicker, setShowFilterDatePicker] = useState(false);
-
-  // Takvim/Saat Seçiciler
+  // Yeni işlem sihirbazının tarih/saat seçicileri
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showTimePicker, setShowTimePicker] = useState(false);
 
-  // Cüzdan Silme
+  // Cüzdan silme onayı
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
 
-  // Form Verileri (Adım Adım Sihirbaz)
+  // --- FORM VERİLERİ ---
   const [txStep, setTxStep] = useState(1);
   const [setupData, setSetupData] = useState<WalletSetupForm>(createInitialWalletSetupForm);
   const [profileEditData, setProfileEditData] = useState<ProfileEditForm>({ name: '', profilePic: 'person' });
   const [newTx, setNewTx] = useState<NewTransactionForm>(createInitialTransactionForm);
   const [selectedTx, setSelectedTx] = useState<Transaction | null>(null);
   const [editTxData, setEditTxData] = useState<Transaction | null>(null);
-  const [isDetailsVisible, setIsDetailsVisible] = useState(false);
-
   const [crossWalletData, setCrossWalletData] = useState<CrossWalletTransferForm>(createInitialCrossWalletTransferForm);
 
-  const activeWallet = wallets.find(w => w.id === activeWalletId) || null;
-  const assets = activeWallet ? activeWallet.assets : { cash: 0, goldGrams: 0, dollar: 0, banks: [] };
-  const transactions = activeWallet ? activeWallet.transactions : [];
-
+  // Aktif cüzdan listede en üstte gösterilir.
   const sortedWallets = [...wallets].sort((a, b) => {
     if (a.id === activeWalletId) return -1;
     if (b.id === activeWalletId) return 1;
@@ -149,73 +123,9 @@ export default function App() {
   });
   const targetWallets = sortedWallets.filter(w => w.id !== activeWalletId);
 
-  // --- ANDROID GERİ TUŞU YÖNETİMİ ---
-  useEffect(() => {
-    const backAction = () => {
-      if (showDeleteConfirm) { resetDeleteConfirmation(); return true; }
-
-      if (isEditingAssets) {resetDeleteConfirmation(); setIsEditingAssets(false); return true; }
-      if (isSetupVisible && wallets.length > 0) { setIsSetupVisible(false); return true; }
-
-      // Çıkış Onayı Yönetimi
-      setShowExitConfirm(true);
-      return true;
-    };
-    const backHandler = BackHandler.addEventListener('hardwareBackPress', backAction);
-    return () => backHandler.remove();
-  }, [isEditingAssets, isSetupVisible, wallets, showDeleteConfirm]);
-
-  // --- YÜKLEME / KAYDETME ---
-  useEffect(() => { loadData(); }, []);
-  useEffect(() => { if (isDataLoaded) saveData(); }, [wallets, activeWalletId, appTheme, customColors]);
-
-  const loadData = async () => {
-    try {
-      const data = await loadAppData();
-
-      setWallets(data.wallets);
-
-      if (data.activeWalletId) {
-        setActiveWalletId(data.activeWalletId);
-      }
-
-      if (data.appTheme) {
-        setAppTheme(data.appTheme);
-      }
-
-      if (data.customColors) {
-        setCustomColors(data.customColors);
-      }
-
-      setIsDataLoaded(true);
-
-      if (data.wallets.length === 0) {
-        setIsSetupVisible(true);
-      }
-    } catch (e) {
-      console.error('Veri yüklenemedi', e);
-    }
-  };
-
-  const saveData = async () => {
-    try {
-      await saveAppData(
-        wallets,
-        activeWalletId,
-        appTheme,
-        customColors
-      );
-    } catch (e) {
-      console.error('Veri kaydedilemedi', e);
-    }
-  };
-
-
-  const openNewTxModal = () => {
-    setSearchQuery('');
-    setNewTx(createInitialTransactionForm());
-    setTxStep(1);
-    setIsModalVisible(true);
+  const resetDeleteConfirmation = () => {
+    setShowDeleteConfirm(false);
+    setDeleteConfirmText('');
   };
 
   const closeWalletDrawer = () => {
@@ -223,46 +133,129 @@ export default function App() {
     setIsDrawerOpen(false);
   };
 
-  const resetDeleteConfirmation = () => {
-    setShowDeleteConfirm(false);
-    setDeleteConfirmText('');
+  // --- YÜKLEME ---
+  const loadData = async () => {
+    const data = await reload();
+
+    if (data) {
+      setIsSetupVisible(data.wallets.length === 0);
+    }
   };
 
-  const t = appTheme === 'custom' ? { bg: customColors.bg, card: '#1A1A1A', text: '#FFF', subText: '#999', border: '#333', primary: customColors.btn }
-        : appTheme === 'system' ? COLORS[systemColorScheme || 'dark'] : COLORS[appTheme];
+  useEffect(() => {
+    loadData();
+    // Yalnızca açılışta bir kez yüklenir.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  const updateActiveWallet = (
-    updates: Partial<Wallet>
-  ) => {
-    if (!activeWalletId) return;
-    setWallets(
-      updateWalletById(
-        wallets,
-        activeWalletId,
-        updates
-      )
-    );
+  // --- ANDROID GERİ TUŞU ---
+  // Açık pencereler (Modal) geri tuşunu kendileri yakalar; bu
+  // yalnızca tam ekran sayfalar ve ana ekran içindir.
+  useEffect(() => {
+    const backAction = () => {
+      if (showDeleteConfirm) {
+        resetDeleteConfirmation();
+        return true;
+      }
+
+      if (isEditingAssets) {
+        resetDeleteConfirmation();
+        setIsEditingAssets(false);
+        return true;
+      }
+
+      if (isSetupVisible && wallets.length > 0) {
+        setIsSetupVisible(false);
+        return true;
+      }
+
+      setShowExitConfirm(true);
+      return true;
+    };
+
+    const backHandler = BackHandler.addEventListener('hardwareBackPress', backAction);
+    return () => backHandler.remove();
+  }, [isEditingAssets, isSetupVisible, wallets.length, showDeleteConfirm]);
+
+  // --- YEDEKLEME ---
+  const handleExportBackup = async () => {
+    closeWalletDrawer();
+
+    try {
+      await exportBackup({ wallets, activeWalletId, appTheme, customColors });
+      backupReminder.onBackedUp();
+    } catch (e) {
+      console.error('Yedek alınamadı', e);
+      Alert.alert(
+        'Yedek alınamadı',
+        e instanceof Error ? e.message : 'Bilinmeyen bir hata oluştu.'
+      );
+    }
+  };
+
+  const restoreData = (data: StoredAppData) => {
+    resetDeleteConfirmation();
+    setIsEditingAssets(false);
+    applyData(data);
+    setIsSetupVisible(data.wallets.length === 0);
+  };
+
+  const handleImportBackup = async () => {
+    closeWalletDrawer();
+
+    try {
+      const result = await pickBackup();
+
+      if (!result.success) {
+        if (!('canceled' in result)) {
+          Alert.alert('Geri yüklenemedi', result.error);
+        }
+        return;
+      }
+
+      const walletCount = result.data.wallets.length;
+      const transactionCount = result.data.wallets.reduce(
+        (sum, wallet) => sum + wallet.transactions.length,
+        0
+      );
+
+      Alert.alert(
+        'Yedekten Geri Yükle',
+        `Yedekte ${walletCount} cüzdan ve ${transactionCount} işlem var.\n\n` +
+          'Şu anki tüm verileriniz silinip yedektekilerle değiştirilecek. ' +
+          'Bu işlem geri alınamaz. Devam edilsin mi?',
+        [
+          { text: 'İptal', style: 'cancel' },
+          {
+            text: 'Geri Yükle',
+            style: 'destructive',
+            onPress: () => restoreData(result.data),
+          },
+        ]
+      );
+    } catch (e) {
+      console.error('Yedek okunamadı', e);
+      Alert.alert('Geri yüklenemedi', 'Seçilen dosya okunamadı.');
+    }
   };
 
   // --- CÜZDAN KAYDET/SİL ---
   const handleSaveSetup = () => {
     if (!setupData.name.trim() && !isEditingAssets) {
-      Alert.alert(
-        'Hata',
-        'Lütfen cüzdan adı girin.'
-      );
+      Alert.alert('Hata', 'Lütfen cüzdan adı girin.');
+      return;
+    }
+
+    const newAssets = createAssetsFromSetup(setupData);
+    const negativeError = findNegativeAssetInputs(newAssets);
+
+    if (negativeError) {
+      Alert.alert('Hata', negativeError);
       return;
     }
 
     if (isEditingAssets) {
-      const newAssets =
-        createAssetsFromSetup(setupData);
-
-      const banksInUse = findRemovedBanksInUse(
-        assets,
-        newAssets,
-        transactions
-      );
+      const banksInUse = findRemovedBanksInUse(assets, newAssets, transactions);
 
       if (banksInUse.length > 0) {
         Alert.alert(
@@ -274,20 +267,12 @@ export default function App() {
         return;
       }
 
-      updateActiveWallet({
-        assets: newAssets,
-      });
-
+      updateActiveWallet({ assets: newAssets });
       setIsEditingAssets(false);
     } else {
-      const newWallet =
-        createWallet(setupData);
+      const newWallet = createWallet(setupData);
 
-      setWallets([
-        ...wallets,
-        newWallet,
-      ]);
-
+      setWallets([...wallets, newWallet]);
       setActiveWalletId(newWallet.id);
       setIsSetupVisible(false);
     }
@@ -296,87 +281,36 @@ export default function App() {
   const handleDeleteWallet = () => {
     if (!activeWalletId) return;
 
-    const result = deleteWalletById(
-      wallets,
-      activeWalletId
-    );
+    const result = deleteWalletById(wallets, activeWalletId);
 
     setWallets(result.wallets);
-    setActiveWalletId(
-      result.nextActiveWalletId
-    );
+    setActiveWalletId(result.nextActiveWalletId);
 
-    setShowDeleteConfirm(false);
-    setDeleteConfirmText('');
+    resetDeleteConfirmation();
     setIsEditingAssets(false);
 
     if (result.wallets.length === 0) {
-      setSetupData(
-        createInitialWalletSetupForm()
-      )
+      setSetupData(createInitialWalletSetupForm());
       setIsSetupVisible(true);
     }
   };
 
   const handleSaveProfile = () => {
-    if (!profileEditData.name.trim()) { Alert.alert("Hata", "İsim boş olamaz."); return; }
-    updateActiveWallet({ name: profileEditData.name, profilePic: profileEditData.profilePic });
+    if (!profileEditData.name.trim()) {
+      Alert.alert('Hata', 'İsim boş olamaz.');
+      return;
+    }
+
+    updateActiveWallet({
+      name: profileEditData.name.trim(),
+      profilePic: profileEditData.profilePic,
+    });
     setIsProfileModalVisible(false);
   };
 
-  // --- GELİŞMİŞ FİLTRELEME ---
-  const openFilterModal = () => {
-    setTempSortOption(sortOption);
-    setTempFilterCats([...filterCats]);
-    setTempFilterAssets([...filterAssets]);
-    setTempFilterDate(filterDate);
-    setIsFilterModalVisible(true);
-  };
-
-  const applyFilters = () => {
-    setSortOption(tempSortOption);
-    setFilterCats([...tempFilterCats]);
-    setFilterAssets([...tempFilterAssets]);
-    setFilterDate(tempFilterDate);
-    setIsFilterModalVisible(false);
-  };
-
-  // --- İŞLEM SİLME (ROLLBACK) ---
-  const promptDeleteTx = (
-    tx: Transaction
-  ) => {
-    const isCrossWallet =
-      !!tx.groupId &&
-      wallets.some(
-        wallet =>
-          wallet.id !== activeWalletId &&
-          wallet.transactions.some(
-            item => item.groupId === tx.groupId
-          )
-      );
-
-    const message = isCrossWallet
-      ? "Bu bir cüzdanlar arası transfer. Silerseniz diğer cüzdandaki karşılık işlem de silinecek ve her iki cüzdanın bakiyesi geri alınacaktır."
-      : "Bu işlemi silmek istediğinize emin misiniz? Yapılan bakiye değişikliği geri alınacaktır.";
-
-    Alert.alert(
-      "İşlemi Sil",
-      message,
-      [
-        { text: "İptal", style: "cancel" },
-        { text: "Evet, Sil", style: "destructive", onPress: () => executeDeleteTx(tx) }
-      ]
-    );
-  };
-
-  const executeDeleteTx = (
-    tx: Transaction
-  ) => {
-    const result = deleteTransactionAcrossWallets(
-      wallets,
-      tx,
-      activeWalletId
-    );
+  // --- İŞLEM SİLME ---
+  const executeDeleteTx = (tx: Transaction) => {
+    const result = deleteTransactionAcrossWallets(wallets, tx, activeWalletId);
 
     if (!result.success) {
       Alert.alert('İşlem silinemiyor', result.error);
@@ -384,23 +318,41 @@ export default function App() {
     }
 
     setWallets(result.wallets);
-
     setIsDetailsVisible(false);
     setSelectedTx(null);
   };
 
+  const promptDeleteTx = (tx: Transaction) => {
+    const isCrossWallet =
+      !!tx.groupId &&
+      wallets.some(
+        wallet =>
+          wallet.id !== activeWalletId &&
+          wallet.transactions.some(item => item.groupId === tx.groupId)
+      );
+
+    const message = isCrossWallet
+      ? 'Bu bir cüzdanlar arası transfer. Silerseniz diğer cüzdandaki karşılık işlem de silinecek ve her iki cüzdanın bakiyesi geri alınacaktır.'
+      : 'Bu işlemi silmek istediğinize emin misiniz? Yapılan bakiye değişikliği geri alınacaktır.';
+
+    Alert.alert('İşlemi Sil', message, [
+      { text: 'İptal', style: 'cancel' },
+      { text: 'Evet, Sil', style: 'destructive', onPress: () => executeDeleteTx(tx) },
+    ]);
+  };
+
   // --- İŞLEM DÜZENLEME (KISITLI) ---
-  const promptEditTx = (
-    tx: Transaction
-  ) => {
+  const promptEditTx = (tx: Transaction) => {
     if (tx.groupId) {
-      Alert.alert("Uyarı", "Aktarım veya yatırım işlemleri düzenlenemez, ancak silebilirsiniz.");
+      Alert.alert('Uyarı', 'Aktarım veya yatırım işlemleri düzenlenemez, ancak silebilirsiniz.');
       return;
     }
+
     if (tx.assetType === 'gold' || tx.assetType === 'dollar') {
-      Alert.alert("Uyarı", "Altın ve Dolar işlemleri düzenlenemez, lütfen işlemi silip tekrar girin.");
+      Alert.alert('Uyarı', 'Altın ve Dolar işlemleri düzenlenemez, lütfen işlemi silip tekrar girin.');
       return;
     }
+
     setEditTxData({ ...tx });
     setIsEditTxModalVisible(true);
     setIsDetailsVisible(false);
@@ -410,24 +362,14 @@ export default function App() {
     if (!editTxData) return;
 
     if (!editTxData.txName.trim()) {
-      Alert.alert(
-        'Hata',
-        'İşlem adı boş olamaz.'
-      );
+      Alert.alert('Hata', 'İşlem adı boş olamaz.');
       return;
     }
 
-    const result = editTransaction(
-      editTxData,
-      assets,
-      transactions
-    );
+    const result = editTransaction(editTxData, assets, transactions);
 
     if (!result.success) {
-      Alert.alert(
-        'İşlem güncellenemedi',
-        result.error
-      );
+      Alert.alert('İşlem güncellenemedi', result.error);
       return;
     }
 
@@ -443,160 +385,50 @@ export default function App() {
   // --- CÜZDANLAR ARASI TRANSFER ---
   const executeCrossWalletTransfer = () => {
     if (!activeWalletId) {
-      Alert.alert(
-        'Hata',
-        'Aktif cüzdan bulunamadı.'
-      );
+      Alert.alert('Hata', 'Aktif cüzdan bulunamadı.');
       return;
     }
 
-    const result = createCrossWalletTransfer(
-      wallets,
-      activeWalletId,
-      crossWalletData
-    );
+    const result = createCrossWalletTransfer(wallets, activeWalletId, crossWalletData);
 
     if (!result.success) {
-      Alert.alert(
-        'Hata',
-        result.error
-      );
+      Alert.alert('Hata', result.error);
       return;
     }
 
     setWallets(result.wallets);
-
     setIsCrossWalletModalVisible(false);
-
     setCrossWalletData(createInitialCrossWalletTransferForm());
-
     closeWalletDrawer();
   };
 
+  // --- YENİ İŞLEM (SİHİRBAZ) ---
+  const openNewTxModal = () => {
+    filters.setSearchQuery('');
+    setNewTx(createInitialTransactionForm());
+    setTxStep(1);
+    setIsModalVisible(true);
+  };
 
-  // --- YENİ İŞLEM EKLEME (SIHIRBAZ) ---
   const handleAddTransaction = () => {
-    const isExchangeSale = newTx.type === 'gider' && (newTx.assetType === 'gold' || newTx.assetType === 'dollar');
-    const isInvestmentBuy = newTx.type === 'gider' && newTx.category === 'Yatırım' && !isExchangeSale;
-    const isTransfer = newTx.type === 'aktarim';
-    const validation =
-      validateNewTransaction(
-        newTx,
-        assets
-      );
+    const result = addTransactionFromForm(newTx, assets, transactions);
 
-    if (!validation.isValid) {
-      Alert.alert(
-        'Hata',
-        validation.error ||
-          'İşlem doğrulanamadı.'
-      );
-
+    if (!result.success) {
+      Alert.alert('Hata', result.error);
       return;
     }
 
-    const finalAmount =
-      validation.amount;
-
-    const updatedAssets = { ...assets };
-    const newTransactions: Transaction[] = [];
-    const applyTransactionResult = (
-      result: {
-        assets: typeof updatedAssets;
-        transactions: Transaction[];
-      }
-    ) => {
-      updatedAssets.cash =
-        result.assets.cash;
-
-      updatedAssets.goldGrams =
-        result.assets.goldGrams;
-
-      updatedAssets.dollar =
-        result.assets.dollar;
-
-      updatedAssets.banks =
-        result.assets.banks;
-
-      newTransactions.push(
-        ...result.transactions
-      );
-    };
-
-    if (isTransfer) {
-      const result = createAccountTransfer(
-        newTx,
-        assets,
-        finalAmount
-      );
-
-      if (!result) {
-        Alert.alert(
-          'Hata',
-          'Aktarım oluşturulamadı.'
-        );
-        return;
-      }
-        applyTransactionResult(result);
-    }
-
-    else if (isInvestmentBuy) {
-      const result = createInvestmentPurchase(
-        newTx,
-        assets,
-        finalAmount
-      );
-
-      if (!result) {
-        Alert.alert(
-          'Hata',
-          'Yatırım işlemi oluşturulamadı.'
-        );
-        return;
-      }
-      applyTransactionResult(result);
-    }
-
-    else if (isExchangeSale) {
-      const result = createExchangeSale(
-        newTx,
-        assets,
-        finalAmount
-      );
-
-      if (!result) {
-        Alert.alert(
-          'Hata',
-          'Bozdurma işlemi oluşturulamadı.'
-        );
-        return;
-      }
-      applyTransactionResult(result);
-    }
-    else {
-    const result = createStandardTransaction(
-      newTx,
-      assets,
-      finalAmount
-    );
-
-    if (!result) {
-      Alert.alert(
-        'Hata',
-        'İşlem oluşturulamadı.'
-      );
-      return;
-    }
-    applyTransactionResult(result);
-  }
-
-    updateActiveWallet({ assets: updatedAssets, transactions: [...newTransactions, ...transactions] });
-    setSearchQuery('');
+    updateActiveWallet({
+      assets: result.assets,
+      transactions: result.transactions,
+    });
+    filters.setSearchQuery('');
     setIsModalVisible(false);
   };
 
   const getDisplayedBalance = () => {
     const totalBanks = assets.banks.reduce((sum, b) => sum + b.amount, 0);
+
     switch (balanceViewType) {
       case 'Nakit': return `₺${formatAmount(assets.cash)}`;
       case 'Banka': return `₺${formatAmount(totalBanks)}`;
@@ -607,20 +439,12 @@ export default function App() {
   };
 
   // --- ARAMA & FİLTRELEME ---
-  const {
-    groupedTransactions,
-    sortedDates,
-  } = useTransactionFilter({
+  const { groupedTransactions, sortedDates } = useTransactionFilter({
     transactions,
-
-    searchQuery,
-
-    filterCats,
-    filterAssets,
-    filterDate,
-
-    sortOption,
+    searchQuery: filters.searchQuery,
+    ...filters.applied,
   });
+
   const exitConfirmModal = (
     <ExitConfirmModal
       visible={showExitConfirm}
@@ -628,98 +452,60 @@ export default function App() {
       cardColor={t.card}
       textColor={t.text}
       borderColor={t.border}
-      onCancel={() => {
-        setShowExitConfirm(false);
-      }}
-      onConfirm={() => {
-        BackHandler.exitApp();
-      }}
+      onCancel={() => setShowExitConfirm(false)}
+      onConfirm={() => BackHandler.exitApp()}
     />
   );
 
-  if (!isDataLoaded) return <View style={{flex:1, backgroundColor: '#000'}} />;
+  if (loadError) {
+    return (
+      <DataLoadErrorScreen
+        onRetry={loadData}
+        onRestoreBackup={handleImportBackup}
+      />
+    );
+  }
 
-  // --- EKRAN 1: KURULUM ---
-  if (
-    isSetupVisible ||
-    isEditingAssets
-  ) {
+  if (!isDataLoaded) return <View style={{ flex: 1, backgroundColor: '#000' }} />;
+
+  // --- EKRAN 1: KURULUM / BAKİYE DÜZENLEME ---
+  if (isSetupVisible || isEditingAssets) {
     return (
       <>
-      <WalletSetupScreen
-        key={
-          isEditingAssets
-            ? `edit-${activeWalletId}`
-            : 'create-wallet'
-        }
-        isEditingAssets={
-          isEditingAssets
-        }
+        <WalletSetupScreen
+          key={isEditingAssets ? `edit-${activeWalletId}` : 'create-wallet'}
+          isEditingAssets={isEditingAssets}
+          form={setupData}
+          activeWalletName={activeWallet?.name}
+          showDeleteConfirm={showDeleteConfirm}
+          deleteConfirmText={deleteConfirmText}
 
-        form={setupData}
+          backgroundColor={t.bg}
+          cardColor={t.card}
+          textColor={t.text}
+          subTextColor={t.subText}
+          primaryColor={t.primary}
 
-        activeWalletName={
-          activeWallet?.name
-        }
+          onBack={() => {
+            setIsEditingAssets(false);
+            resetDeleteConfirmation();
+          }}
+          onChange={setSetupData}
+          onSave={handleSaveSetup}
+          onRequestDelete={() => setShowDeleteConfirm(true)}
+          onCancelDelete={resetDeleteConfirmation}
+          onDeleteConfirmTextChange={setDeleteConfirmText}
+          onDelete={handleDeleteWallet}
+        />
 
-        showDeleteConfirm={
-          showDeleteConfirm
-        }
-
-        deleteConfirmText={
-          deleteConfirmText
-        }
-
-        backgroundColor={t.bg}
-        cardColor={t.card}
-        textColor={t.text}
-        subTextColor={t.subText}
-        primaryColor={t.primary}
-
-        statusBarHeight={
-          STATUSBAR_HEIGHT
-        }
-
-        onBack={() => {
-          setIsEditingAssets(false);
-          resetDeleteConfirmation();
-        }}
-
-        onChange={form => {
-          setSetupData(form);
-        }}
-
-        onSave={
-          handleSaveSetup
-        }
-
-        onRequestDelete={() => {
-          setShowDeleteConfirm(true);
-        }}
-
-        onCancelDelete={
-          resetDeleteConfirmation
-        }
-
-        onDeleteConfirmTextChange={
-          setDeleteConfirmText
-        }
-
-        onDelete={
-          handleDeleteWallet
-        }
-      />
-
-      {exitConfirmModal}
+        {exitConfirmModal}
       </>
     );
   }
 
   // --- EKRAN 2: ANA UYGULAMA ---
   return (
-    <SafeAreaView style={{flex: 1, backgroundColor: t.bg, paddingTop: STATUSBAR_HEIGHT}}>
-
-      {/* --- ÇIKIŞ ONAY MODALI --- */}
+    <SafeAreaView style={{ flex: 1, backgroundColor: t.bg }}>
       {exitConfirmModal}
 
       {/* ÜST BAR */}
@@ -730,20 +516,17 @@ export default function App() {
         onAddPress={openNewTxModal}
       />
 
-      {/* STATİK BAKİYE */}
+      {/* BAKİYE */}
       <BalanceCard
         label={
-          balanceViewType === 'Nakit' ||
-          balanceViewType === 'Banka'
+          balanceViewType === 'Nakit' || balanceViewType === 'Banka'
             ? `${balanceViewType} (TL) Bakiyesi`
             : `${balanceViewType} Bakiyesi`
         }
         balance={getDisplayedBalance()}
         textColor={t.text}
         subTextColor={t.subText}
-        onPress={() =>
-          setIsBalanceModalVisible(true)
-        }
+        onPress={() => setIsBalanceModalVisible(true)}
       />
 
       {/* VARLIKLARIM */}
@@ -756,13 +539,27 @@ export default function App() {
         primaryColor={t.primary}
       />
 
-      {/* İŞLEM LİSTESİ KARTI */}
+      {/* YEDEK HATIRLATMASI */}
+      {backupReminder.reminder.show && (
+        <BackupReminderBanner
+          daysSinceBackup={backupReminder.reminder.daysSinceBackup}
+          cardColor={t.card}
+          textColor={t.text}
+          subTextColor={t.subText}
+          primaryColor={t.primary}
+          onBackup={handleExportBackup}
+          onSnooze={backupReminder.snooze}
+        />
+      )}
+
+      {/* İŞLEM LİSTESİ */}
       <TransactionList
         groupedTransactions={groupedTransactions}
         sortedDates={sortedDates}
         assets={assets}
-
-        searchQuery={searchQuery}
+        searchQuery={filters.searchQuery}
+        hasTransactions={transactions.length > 0}
+        hasActiveFilters={filters.hasActiveFilters}
 
         backgroundColor={t.bg}
         cardColor={t.card}
@@ -770,38 +567,25 @@ export default function App() {
         subTextColor={t.subText}
         primaryColor={t.primary}
 
-        onSearchChange={setSearchQuery}
-
-        onClearSearch={() =>
-          setSearchQuery('')
-        }
-
-        onFilterPress={openFilterModal}
-
+        onSearchChange={filters.setSearchQuery}
+        onClearSearch={() => filters.setSearchQuery('')}
+        onFilterPress={filters.openFilterModal}
+        onClearAllFilters={filters.clearAll}
         onTransactionPress={tx => {
           setSelectedTx(tx);
           setIsDetailsVisible(true);
         }}
       />
 
-
-
-      {/* --- SIDEBAR (CÜZDANLAR & TEMA) --- */}
+      {/* --- YAN MENÜ (CÜZDANLAR, TEMA, VERİLER) --- */}
       <WalletDrawer
         visible={isDrawerOpen}
-
         wallets={sortedWallets}
         activeWalletId={activeWalletId}
-
-        showWalletOptions={
-          showWalletOptions
-        }
-
-        hasTransferTargets={
-          targetWallets.length > 0
-        }
-
+        showWalletOptions={showWalletOptions}
+        hasTransferTargets={targetWallets.length > 0}
         appTheme={appTheme}
+        customColors={customColors}
 
         backgroundColor={t.bg}
         cardColor={t.card}
@@ -810,81 +594,43 @@ export default function App() {
         primaryColor={t.primary}
 
         onClose={closeWalletDrawer}
-
-        onToggleWalletOptions={() => {
-          setShowWalletOptions(
-            previous => !previous
-          );
-        }}
-
+        onToggleWalletOptions={() => setShowWalletOptions(previous => !previous)}
         onWalletSelect={walletId => {
           setActiveWalletId(walletId);
           closeWalletDrawer();
         }}
-
         onEditProfile={wallet => {
           setProfileEditData({
             name: wallet.name,
-            profilePic:
-              wallet.profilePic || 'person',
+            profilePic: wallet.profilePic || 'person',
           });
-
           setIsProfileModalVisible(true);
           closeWalletDrawer();
         }}
-
         onEditBalances={wallet => {
-          setSetupData({
-            name: wallet.name,
-
-            cash:
-              toInputAmount(wallet.assets.cash),
-
-            goldGrams:
-              toInputAmount(wallet.assets.goldGrams),
-
-            dollar:
-              toInputAmount(wallet.assets.dollar),
-
-            banks: wallet.assets.banks.map(
-              bank => ({
-                ...bank,
-                amount:
-                  toInputAmount(bank.amount),
-              })
-            ),
-
-            profilePic:
-              wallet.profilePic || 'person',
-          });
-
+          setSetupData(walletToSetupForm(wallet));
           setIsEditingAssets(true);
           closeWalletDrawer();
         }}
-
         onOpenTransfer={() => {
           setCrossWalletData(createInitialCrossWalletTransferForm());
           setIsCrossWalletModalVisible(true);
         }}
-
         onCreateWallet={() => {
           setSetupData(createInitialWalletSetupForm());
-
           closeWalletDrawer();
           setIsSetupVisible(true);
         }}
-
-        onThemeChange={theme => {
-          setAppTheme(theme);
-        }}
+        onThemeChange={setAppTheme}
+        onCustomColorsChange={setCustomColors}
+        onExportBackup={handleExportBackup}
+        onImportBackup={handleImportBackup}
       />
 
-      {/* --- CÜZDANLAR ARASI TRANSFER MODALI --- */}
+      {/* --- CÜZDANLAR ARASI TRANSFER --- */}
       <CrossWalletTransferModal
         visible={isCrossWalletModalVisible}
-
         form={crossWalletData}
-
         assets={assets}
         targetWallets={targetWallets}
 
@@ -895,25 +641,14 @@ export default function App() {
         borderColor={t.border}
         primaryColor={t.primary}
 
-        onChange={form =>
-          setCrossWalletData(form)
-        }
-
-        onSubmit={
-          executeCrossWalletTransfer
-        }
-
-        onClose={() => {
-          setIsCrossWalletModalVisible(
-            false
-          );
-        }}
+        onChange={setCrossWalletData}
+        onSubmit={executeCrossWalletTransfer}
+        onClose={() => setIsCrossWalletModalVisible(false)}
       />
 
       {/* --- PROFİL DÜZENLE --- */}
       <ProfileEditModal
         visible={isProfileModalVisible}
-
         form={profileEditData}
 
         backgroundColor={t.bg}
@@ -921,18 +656,12 @@ export default function App() {
         textColor={t.text}
         primaryColor={t.primary}
 
-        onChange={form =>
-          setProfileEditData(form)
-        }
-
+        onChange={setProfileEditData}
         onSave={handleSaveProfile}
-
-        onClose={() => {
-          setIsProfileModalVisible(false);
-        }}
+        onClose={() => setIsProfileModalVisible(false)}
       />
 
-      {/* --- İŞLEM DETAY MODALI --- */}
+      {/* --- İŞLEM DETAYI --- */}
       <TransactionDetailsModal
         visible={isDetailsVisible}
         transaction={selectedTx}
@@ -947,13 +676,10 @@ export default function App() {
 
         onEdit={promptEditTx}
         onDelete={promptDeleteTx}
-
-        onClose={() => {
-          setIsDetailsVisible(false);
-        }}
+        onClose={() => setIsDetailsVisible(false)}
       />
 
-      {/* --- İŞLEM DÜZENLEME MODALI --- */}
+      {/* --- İŞLEM DÜZENLEME --- */}
       <EditTransactionModal
         visible={isEditTxModalVisible}
         transaction={editTxData}
@@ -966,19 +692,12 @@ export default function App() {
         borderColor={t.border}
         primaryColor={t.primary}
 
-        onChange={transaction =>
-          setEditTxData(transaction)
-        }
-
+        onChange={setEditTxData}
         onSave={handleSaveEditTx}
-
-        onClose={() => {
-          setIsEditTxModalVisible(false);
-        }}
+        onClose={() => setIsEditTxModalVisible(false)}
       />
 
-
-      {/* --- BAKİYE GÖRÜNTÜLEME MODALI --- */}
+      {/* --- BAKİYE GÖRÜNÜMÜ SEÇİMİ --- */}
       <BalanceSelectionModal
         visible={isBalanceModalVisible}
         cardColor={t.card}
@@ -988,23 +707,17 @@ export default function App() {
           setBalanceViewType(type);
           setIsBalanceModalVisible(false);
         }}
-        onClose={() =>
-          setIsBalanceModalVisible(false)
-        }
+        onClose={() => setIsBalanceModalVisible(false)}
       />
 
-      {/* --- FULL FİLTRELEME & SIRALAMA MODALI --- */}
+      {/* --- FİLTRELEME & SIRALAMA --- */}
       <FilterModal
-        visible={isFilterModalVisible}
-
-        sortOption={tempSortOption}
-        filterCats={tempFilterCats}
-        filterAssets={tempFilterAssets}
-        filterDate={tempFilterDate}
-
-        showDatePicker={
-          showFilterDatePicker
-        }
+        visible={filters.isFilterModalVisible}
+        sortOption={filters.draft.sortOption}
+        filterCats={filters.draft.filterCats}
+        filterAssets={filters.draft.filterAssets}
+        filterDate={filters.draft.filterDate}
+        showDatePicker={filters.showFilterDatePicker}
 
         backgroundColor={t.bg}
         cardColor={t.card}
@@ -1013,72 +726,24 @@ export default function App() {
         borderColor={t.border}
         primaryColor={t.primary}
 
-        onClose={() => {
-          setShowFilterDatePicker(false);
-          setIsFilterModalVisible(false);
-        }}
-
-        onSortChange={
-          setTempSortOption
-        }
-
-        onToggleAsset={type => {
-          setTempFilterAssets(prev =>
-            prev.includes(type)
-              ? prev.filter(
-                  asset =>
-                    asset !== type
-                )
-              : [...prev, type]
-          );
-        }}
-
-        onToggleCategory={category => {
-          setTempFilterCats(prev =>
-            prev.includes(category)
-              ? prev.filter(
-                  item =>
-                    item !== category
-                )
-              : [...prev, category]
-          );
-        }}
-
-        onClearDate={() =>
-          setTempFilterDate(null)
-        }
-
-        onOpenDatePicker={() =>
-          setShowFilterDatePicker(true)
-        }
-
-        onDateChange={date => {
-          setShowFilterDatePicker(false);
-
-          if (date) {
-            setTempFilterDate(date);
-          }
-        }}
-
-        onApply={applyFilters}
+        onClose={filters.closeFilterModal}
+        onSortChange={filters.setDraftSort}
+        onToggleAsset={filters.toggleDraftAsset}
+        onToggleCategory={filters.toggleDraftCategory}
+        onClearDate={filters.clearDraftDate}
+        onOpenDatePicker={filters.openFilterDatePicker}
+        onDateChange={filters.onDraftDateChange}
+        onApply={filters.applyFilters}
       />
 
       {/* --- YENİ İŞLEM --- */}
       <NewTransactionModal
         visible={isModalVisible}
-
         step={txStep}
-
         form={newTx}
         assets={assets}
-
-        showDatePicker={
-          showDatePicker
-        }
-
-        showTimePicker={
-          showTimePicker
-        }
+        showDatePicker={showDatePicker}
+        showTimePicker={showTimePicker}
 
         backgroundColor={t.bg}
         cardColor={t.card}
@@ -1087,55 +752,31 @@ export default function App() {
         borderColor={t.border}
         primaryColor={t.primary}
 
-        onChange={form => {
-          setNewTx(form);
-        }}
-
-        onStepChange={step => {
-          setTxStep(step);
-        }}
-
-        onOpenDatePicker={() => {
-          setShowDatePicker(true);
-        }}
-
-        onOpenTimePicker={() => {
-          setShowTimePicker(true);
-        }}
-
+        onChange={setNewTx}
+        onStepChange={setTxStep}
+        onOpenDatePicker={() => setShowDatePicker(true)}
+        onOpenTimePicker={() => setShowTimePicker(true)}
         onDateChange={date => {
           setShowDatePicker(false);
 
           if (date) {
-            setNewTx(previous => ({
-              ...previous,
-              date,
-            }));
+            setNewTx(previous => ({ ...previous, date }));
           }
         }}
-
         onTimeChange={time => {
           setShowTimePicker(false);
 
           if (time) {
-            setNewTx(previous => ({
-              ...previous,
-              time,
-            }));
+            setNewTx(previous => ({ ...previous, time }));
           }
         }}
-
-        onSubmit={
-          handleAddTransaction
-        }
-
+        onSubmit={handleAddTransaction}
         onClose={() => {
           setShowDatePicker(false);
           setShowTimePicker(false);
           setIsModalVisible(false);
         }}
       />
-
     </SafeAreaView>
   );
 }

@@ -87,6 +87,16 @@ export const formatAssetAmount = (num: AmountValue): string => {
   return Number(num || 0).toLocaleString('tr-TR');
 };
 
+// Tutar alanlarının başlığında gösterilen birim.
+export const amountUnitLabel = (
+  assetType: 'cash' | 'bank' | 'gold' | 'dollar'
+): string =>
+  assetType === 'gold'
+    ? 'Gram'
+    : assetType === 'dollar'
+      ? 'Dolar'
+      : 'TL';
+
 // --- YUVARLAMA ---
 // JavaScript'te 0.1 + 0.2 = 0.30000000000000004 gibi kayan nokta
 // hataları oluşur. Bakiyeler her işlemden sonra yuvarlanarak

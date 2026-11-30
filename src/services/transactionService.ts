@@ -4,9 +4,15 @@ import type { NewTransactionForm } from '../types/transactionForm';
 import type { Wallet } from '../types/wallet';
 
 import {
+  combineDateAndTime,
   formatDate,
   formatTime,
 } from '../utils/date';
+import {
+  insertTransactions,
+  removeTransactions,
+  replaceTransaction,
+} from './runningBalanceService';
 
 import {
   parseAssetAmount,
@@ -14,6 +20,11 @@ import {
 } from '../utils/currency';
 
 import { generateId } from '../utils/id';
+import { isCartCategory } from '../constants/categories';
+import {
+  getNewTransactionKind,
+  validateNewTransaction,
+} from './transactionValidationService';
 import {
   findNegativeBalances,
   negativeBalanceMessage,
@@ -97,11 +108,10 @@ export const deleteTransaction = (
     txsToRemove.map(transaction => transaction.id)
   );
 
-  const updatedTransactions =
-    transactions.filter(
-      transaction =>
-        !idsToRemove.has(transaction.id)
-    );
+  const updatedTransactions = removeTransactions(
+    transactions,
+    idsToRemove
+  );
 
   return {
     assets: updatedAssets,
@@ -229,23 +239,20 @@ export const editTransaction = (
     }
   }
 
-  const updatedTransactions =
-    transactions.map(transaction => {
-      if (transaction.id !== editData.id) {
-        return transaction;
-      }
+  const updatedTransactions = replaceTransaction(
+    transactions,
+    {
+      ...oldTransaction,
 
-      return {
-        ...transaction,
+      txName: editData.txName,
+      category: editData.category,
+      description: editData.description,
 
-        txName: editData.txName,
-        category: editData.category,
-        description: editData.description,
-
-        assetType: editData.assetType,
-        selectedBankId: editData.selectedBankId,
-      };
-    });
+      assetType: editData.assetType,
+      selectedBankId: editData.selectedBankId,
+    },
+    updatedAssets
+  );
 
   return {
     success: true,
@@ -349,15 +356,12 @@ export const createStandardTransaction = (
 
     isCart:
       form.type === 'gider' &&
-      [
-        'Market',
-        'Giyim',
-        'Online Alışveriş',
-        'Restoran',
-      ].includes(form.category),
+      (form.assetType === 'cash' || form.assetType === 'bank') &&
+      isCartCategory(form.category),
 
     date: formatDate(form.date),
     time: formatTime(form.time),
+    timestamp: combineDateAndTime(form.date, form.time),
 
     remainingBalance,
   };
@@ -424,6 +428,7 @@ export const createAccountTransfer = (
 
   const date = formatDate(form.date);
   const time = formatTime(form.time);
+  const timestamp = combineDateAndTime(form.date, form.time);
 
   const outgoingTransaction: Transaction = {
     id: generateId(),
@@ -451,6 +456,7 @@ export const createAccountTransfer = (
     amount,
     date,
     time,
+    timestamp,
 
     remainingBalance:
       form.transferFrom === 'cash'
@@ -486,6 +492,7 @@ export const createAccountTransfer = (
     amount,
     date,
     time,
+    timestamp,
 
     remainingBalance:
       form.transferTo === 'cash'
@@ -563,6 +570,7 @@ export const createInvestmentPurchase = (
 
   const date = formatDate(form.date);
   const time = formatTime(form.time);
+  const timestamp = combineDateAndTime(form.date, form.time);
 
   const outgoingTransaction: Transaction = {
     id: generateId(),
@@ -586,6 +594,7 @@ export const createInvestmentPurchase = (
     amount,
     date,
     time,
+    timestamp,
 
     remainingBalance:
       form.assetType === 'cash'
@@ -611,6 +620,7 @@ export const createInvestmentPurchase = (
     amount: receivedAmount,
     date,
     time,
+    timestamp,
 
     remainingBalance:
       form.investTarget === 'gold'
@@ -681,6 +691,7 @@ export const createExchangeSale = (
 
   const date = formatDate(form.date);
   const time = formatTime(form.time);
+  const timestamp = combineDateAndTime(form.date, form.time);
 
   const assetOutgoingTransaction: Transaction = {
     id: generateId(),
@@ -698,6 +709,7 @@ export const createExchangeSale = (
     amount,
     date,
     time,
+    timestamp,
 
     remainingBalance:
       form.assetType === 'gold'
@@ -730,6 +742,7 @@ export const createExchangeSale = (
     amount: tlGained,
     date,
     time,
+    timestamp,
 
     remainingBalance:
       form.exchangeTarget === 'cash'
@@ -823,5 +836,63 @@ export const deleteTransactionAcrossWallets = (
   return {
     success: true,
     wallets: updatedWallets,
+  };
+};
+
+export type AddTransactionResult =
+  | {
+      success: true;
+      assets: Assets;
+      transactions: Transaction[];
+    }
+  | {
+      success: false;
+      error: string;
+    };
+
+// Yeni işlem sihirbazındaki formu doğrular, türüne göre doğru
+// işlemi (gelir/gider, aktarım, yatırım alışı, bozdurma) oluşturur
+// ve mevcut işlem listesine kalan bakiyeleri düzelterek ekler.
+export const addTransactionFromForm = (
+  form: NewTransactionForm,
+  assets: Assets,
+  transactions: Transaction[]
+): AddTransactionResult => {
+  const validation = validateNewTransaction(form, assets);
+
+  if (!validation.isValid) {
+    return {
+      success: false,
+      error: validation.error || 'İşlem doğrulanamadı.',
+    };
+  }
+
+  const kind = getNewTransactionKind(form);
+  const amount = validation.amount;
+
+  const result =
+    kind === 'transfer'
+      ? createAccountTransfer(form, assets, amount)
+      : kind === 'investment'
+        ? createInvestmentPurchase(form, assets, amount)
+        : kind === 'exchange'
+          ? createExchangeSale(form, assets, amount)
+          : createStandardTransaction(form, assets, amount);
+
+  if (!result) {
+    const errors: Record<typeof kind, string> = {
+      transfer: 'Aktarım oluşturulamadı.',
+      investment: 'Yatırım işlemi oluşturulamadı.',
+      exchange: 'Bozdurma işlemi oluşturulamadı.',
+      standard: 'İşlem oluşturulamadı.',
+    };
+
+    return { success: false, error: errors[kind] };
+  }
+
+  return {
+    success: true,
+    assets: result.assets,
+    transactions: insertTransactions(transactions, result.transactions),
   };
 };

@@ -10,7 +10,7 @@ import {
 import type { Assets } from '../../../types/assets';
 import type { NewTransactionForm } from '../../../types/transactionForm';
 
-import { CART_CATEGORIES } from '../../../constants/categories';
+import { isCartCategory } from '../../../constants/categories';
 
 import NewTransactionExchangeDetails
   from './NewTransactionExchangeDetails';
@@ -92,7 +92,7 @@ export default function NewTransactionDetailsStep({
     }
 
     if (
-      CART_CATEGORIES.includes(
+      isCartCategory(
         form.category
       )
     ) {

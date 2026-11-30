@@ -8,6 +8,7 @@ import {
 } from 'react-native';
 
 import type { NewTransactionForm } from '../../../types/transactionForm';
+import { amountUnitLabel } from '../../../utils/currency';
 
 interface NewTransactionOtherDetailsProps {
   form: NewTransactionForm;
@@ -134,7 +135,7 @@ export default function NewTransactionOtherDetails({
           },
         ]}
       >
-        Tutar (TL) *
+        Tutar ({amountUnitLabel(form.assetType)}) *
       </Text>
 
       <TextInput

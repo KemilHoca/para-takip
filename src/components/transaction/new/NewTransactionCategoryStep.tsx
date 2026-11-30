@@ -13,6 +13,7 @@ import type {
 } from '../../../types/transaction';
 
 import {
+  DIRECT_ASSET_EXPENSE_CATEGORIES,
   EXPENSE_CATEGORIES,
 } from '../../../constants/categories';
 
@@ -58,31 +59,76 @@ export default function NewTransactionCategoryStep({
 
       {transactionType === 'gider' ? (
         isExchangeAsset ? (
-          <View style={styles.centered}>
-            <TouchableOpacity
-              style={[
-                styles.specialButton,
-                {
-                  backgroundColor,
-                  borderColor: primaryColor,
-                },
-              ]}
-              onPress={() =>
-                onSelect('Bozdurma')
-              }
-              activeOpacity={0.7}
-            >
-              <Text
+          <View>
+            <View style={styles.centered}>
+              <TouchableOpacity
                 style={[
-                  styles.specialText,
+                  styles.specialButton,
                   {
-                    color: primaryColor,
+                    backgroundColor,
+                    borderColor: primaryColor,
                   },
                 ]}
+                onPress={() =>
+                  onSelect('Bozdurma')
+                }
+                activeOpacity={0.7}
               >
-                Yatırım Bozdurma
-              </Text>
-            </TouchableOpacity>
+                <Text
+                  style={[
+                    styles.specialText,
+                    {
+                      color: primaryColor,
+                    },
+                  ]}
+                >
+                  Yatırım Bozdurma (TL&apos;ye Çevir)
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            <Text
+              style={[
+                styles.subtitle,
+                {
+                  color: textColor,
+                },
+              ]}
+            >
+              veya {assetType === 'gold' ? 'altınla' : 'dolarla'} doğrudan ödeme
+            </Text>
+
+            <View style={styles.categoryGrid}>
+              {DIRECT_ASSET_EXPENSE_CATEGORIES.map(
+                category => (
+                  <TouchableOpacity
+                    key={category}
+                    style={[
+                      styles.categoryButton,
+                      {
+                        backgroundColor,
+                        borderColor,
+                      },
+                    ]}
+                    onPress={() =>
+                      onSelect(category)
+                    }
+                    activeOpacity={0.7}
+                  >
+                    <Text
+                      style={[
+                        styles.categoryText,
+                        {
+                          color: textColor,
+                        },
+                      ]}
+                    >
+                      {category}
+                    </Text>
+                  </TouchableOpacity>
+                )
+              )}
+            </View>
           </View>
         ) : (
           <View style={styles.categoryGrid}>
@@ -159,6 +205,15 @@ const styles = StyleSheet.create({
 
   centered: {
     alignItems: 'center',
+  },
+
+  subtitle: {
+    fontSize: 15,
+    fontWeight: '600',
+    textAlign: 'center',
+    marginTop: 25,
+    marginBottom: 15,
+    opacity: 0.8,
   },
 
   specialButton: {

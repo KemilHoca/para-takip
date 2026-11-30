@@ -72,6 +72,11 @@ export const createInitialCrossWalletTransferForm =
     fromAsset: 'cash',
     fromBankId: null,
 
+    toAsset: 'cash',
+    toBankId: null,
+
+    date: new Date(),
+
     amount: '',
     description: '',
   });

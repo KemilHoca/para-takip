@@ -7,7 +7,7 @@ import {
 } from '../utils/currency';
 
 import {
-  CART_CATEGORIES,
+  isCartCategory as isCartCategoryName,
 } from '../constants/categories';
 
 export interface TransactionValidationResult {
@@ -16,27 +16,51 @@ export interface TransactionValidationResult {
   error?: string;
 }
 
+export type NewTransactionKind =
+  | 'transfer'
+  | 'investment'
+  | 'exchange'
+  | 'standard';
+
+// Formun hangi işlem türüne dönüşeceğini belirler. Hem doğrulama
+// hem de işlemi oluşturan ekran bu fonksiyonu kullanır; böylece
+// iki yerde farklı karar verilmez.
+export const getNewTransactionKind = (
+  form: NewTransactionForm
+): NewTransactionKind => {
+  if (form.type === 'aktarim') return 'transfer';
+
+  const isInvestmentAsset =
+    form.assetType === 'gold' || form.assetType === 'dollar';
+
+  if (form.type === 'gider' && isInvestmentAsset) {
+    // Altın/dolar giderinde "Bozdurma" TL'ye çevirmedir;
+    // diğer kategoriler doğrudan altın/dolarla ödemedir.
+    return form.category === 'Bozdurma' ? 'exchange' : 'standard';
+  }
+
+  if (form.type === 'gider' && form.category === 'Yatırım') {
+    return 'investment';
+  }
+
+  return 'standard';
+};
+
 export const validateNewTransaction = (
   form: NewTransactionForm,
   assets: Assets
 ): TransactionValidationResult => {
+  const kind = getNewTransactionKind(form);
+
+  const isTransfer = kind === 'transfer';
+  const isInvestmentBuy = kind === 'investment';
+  const isExchangeSale = kind === 'exchange';
+
+  const isInvestmentAsset =
+    form.assetType === 'gold' || form.assetType === 'dollar';
+
   const isCartCategory =
-    CART_CATEGORIES.includes(form.category);
-
-  const isExchangeSale =
-    form.type === 'gider' &&
-    (
-      form.assetType === 'gold' ||
-      form.assetType === 'dollar'
-    );
-
-  const isInvestmentBuy =
-    form.type === 'gider' &&
-    form.category === 'Yatırım' &&
-    !isExchangeSale;
-
-  const isTransfer =
-    form.type === 'aktarim';
+    !isInvestmentAsset && isCartCategoryName(form.category);
 
   let amount = 0;
 
@@ -45,6 +69,11 @@ export const validateNewTransaction = (
   }
 
   else if (isExchangeSale) {
+    amount = parseAssetAmount(form.amount);
+  }
+
+  else if (isInvestmentAsset) {
+    // Altın gramı ve dolar 2 haneden fazla ondalık alabilir.
     amount = parseAssetAmount(form.amount);
   }
 

@@ -4,6 +4,7 @@ import type { WalletSetupForm } from '../types/walletForm';
 import {
   parseAmount,
   parseAssetAmount,
+  toInputAmount,
 } from '../utils/currency';
 import { generateId } from '../utils/id';
 
@@ -17,34 +18,6 @@ export const updateWalletById = (
       ? { ...wallet, ...updates }
       : wallet
   );
-};
-
-export const createWallet = (
-  setupData: WalletSetupForm
-): Wallet => {
-  const validBanks = setupData.banks.filter(
-    bank => bank.name.trim() !== ''
-  );
-
-  const assets = {
-    cash: parseAmount(setupData.cash),
-    goldGrams: parseAssetAmount(setupData.goldGrams),
-    dollar: parseAssetAmount(setupData.dollar),
-
-    banks: validBanks.map(bank => ({
-      id: bank.id || generateId(),
-      name: bank.name,
-      amount: parseAmount(bank.amount),
-    })),
-  };
-
-  return {
-    id: generateId(),
-    name: setupData.name,
-    profilePic: 'person',
-    assets,
-    transactions: [],
-  };
 };
 
 export const createAssetsFromSetup = (
@@ -65,6 +38,54 @@ export const createAssetsFromSetup = (
       amount: parseAmount(bank.amount),
     })),
   };
+};
+
+// "Bakiyeleri Düzenle" ekranı için cüzdanı form verisine çevirir.
+export const walletToSetupForm = (
+  wallet: Wallet
+): WalletSetupForm => ({
+  name: wallet.name,
+
+  cash: toInputAmount(wallet.assets.cash),
+  goldGrams: toInputAmount(wallet.assets.goldGrams),
+  dollar: toInputAmount(wallet.assets.dollar),
+
+  banks: wallet.assets.banks.map(bank => ({
+    ...bank,
+    amount: toInputAmount(bank.amount),
+  })),
+
+  profilePic: wallet.profilePic || 'person',
+});
+
+export const createWallet = (
+  setupData: WalletSetupForm
+): Wallet => ({
+  id: generateId(),
+  name: setupData.name.trim(),
+  profilePic: setupData.profilePic || 'person',
+  assets: createAssetsFromSetup(setupData),
+  transactions: [],
+});
+
+// Kurulum ya da "Bakiyeleri Düzenle" ekranında girilen bakiyeler
+// eksi olamaz. Sorun varsa kullanıcıya gösterilecek mesajı döndürür.
+export const findNegativeAssetInputs = (
+  assets: Wallet['assets']
+): string | null => {
+  const negatives: string[] = [];
+
+  if (assets.cash < 0) negatives.push('Nakit');
+  if (assets.goldGrams < 0) negatives.push('Altın');
+  if (assets.dollar < 0) negatives.push('Dolar');
+
+  assets.banks.forEach(bank => {
+    if (bank.amount < 0) negatives.push(bank.name);
+  });
+
+  return negatives.length > 0
+    ? `${negatives.join(', ')} bakiyesi eksi olamaz. Lütfen 0 ya da daha büyük bir tutar girin.`
+    : null;
 };
 
 export interface DeleteWalletResult {

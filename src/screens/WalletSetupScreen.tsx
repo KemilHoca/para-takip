@@ -6,9 +6,10 @@ import {
   TextInput,
   TouchableOpacity,
   ScrollView,
-  SafeAreaView,
   StyleSheet,
 } from 'react-native';
+
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Ionicons } from '@expo/vector-icons';
 
@@ -33,8 +34,6 @@ interface WalletSetupScreenProps {
   textColor: string;
   subTextColor: string;
   primaryColor: string;
-
-  statusBarHeight: number;
 
   onBack: () => void;
 
@@ -69,8 +68,6 @@ export default function WalletSetupScreen({
   textColor,
   subTextColor,
   primaryColor,
-
-  statusBarHeight,
 
   onBack,
 
@@ -138,7 +135,6 @@ export default function WalletSetupScreen({
         styles.safeArea,
         {
           backgroundColor,
-          paddingTop: statusBarHeight,
         },
       ]}
     >

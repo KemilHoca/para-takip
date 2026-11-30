@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 
 import {
   View,
@@ -11,6 +11,9 @@ import {
 } from 'react-native';
 
 import { Ionicons } from '@expo/vector-icons';
+import DateTimePicker from '@react-native-community/datetimepicker';
+
+import { formatDate } from '../../utils/date';
 
 import type { Assets } from '../../types/assets';
 import type { Wallet } from '../../types/wallet';
@@ -58,6 +61,47 @@ export default function CrossWalletTransferModal({
   onSubmit,
   onClose,
 }: CrossWalletTransferModalProps) {
+  const [showDatePicker, setShowDatePicker] = useState(false);
+
+  const targetWallet = targetWallets.find(
+    wallet => wallet.id === form.targetWalletId
+  );
+
+  const renderOption = (
+    key: string,
+    label: string,
+    isSelected: boolean,
+    onPress: () => void
+  ) => (
+    <TouchableOpacity
+      key={key}
+      style={[
+        styles.optionButton,
+        {
+          backgroundColor,
+          borderColor: isSelected
+            ? primaryColor
+            : borderColor,
+        },
+      ]}
+      onPress={onPress}
+      activeOpacity={0.7}
+    >
+      <Text
+        style={[
+          styles.optionText,
+          {
+            color: isSelected
+              ? primaryColor
+              : textColor,
+          },
+        ]}
+      >
+        {label}
+      </Text>
+    </TouchableOpacity>
+  );
+
   return (
     <Modal
       visible={visible}
@@ -99,6 +143,10 @@ export default function CrossWalletTransferModal({
             </TouchableOpacity>
           </View>
 
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
           {/* KAYNAK HESAP */}
           <Text
             style={[
@@ -235,6 +283,10 @@ export default function CrossWalletTransferModal({
                       ...form,
                       targetWalletId:
                         wallet.id,
+                      // Banka hesapları cüzdana özel; cüzdan
+                      // değişince hedef hesap nakde döner.
+                      toAsset: 'cash',
+                      toBankId: null,
                     })
                   }
                   activeOpacity={0.7}
@@ -255,6 +307,111 @@ export default function CrossWalletTransferModal({
               );
             })}
           </ScrollView>
+
+          {/* HEDEF HESAP */}
+          {targetWallet && (
+            <>
+              <Text
+                style={[
+                  styles.label,
+                  {
+                    color: subTextColor,
+                  },
+                ]}
+              >
+                {targetWallet.name} cüzdanında hangi hesaba girecek?
+              </Text>
+
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                style={styles.horizontalList}
+              >
+                {renderOption(
+                  'cash',
+                  'Nakit',
+                  form.toAsset === 'cash',
+                  () =>
+                    onChange({
+                      ...form,
+                      toAsset: 'cash',
+                      toBankId: null,
+                    })
+                )}
+
+                {targetWallet.assets.banks.map(bank =>
+                  renderOption(
+                    bank.id,
+                    bank.name,
+                    form.toAsset === 'bank' &&
+                      form.toBankId === bank.id,
+                    () =>
+                      onChange({
+                        ...form,
+                        toAsset: 'bank',
+                        toBankId: bank.id,
+                      })
+                  )
+                )}
+              </ScrollView>
+            </>
+          )}
+
+          {/* TARİH */}
+          <Text
+            style={[
+              styles.label,
+              {
+                color: subTextColor,
+              },
+            ]}
+          >
+            Tarih
+          </Text>
+
+          <TouchableOpacity
+            style={[
+              styles.input,
+              styles.dateButton,
+              {
+                backgroundColor,
+              },
+            ]}
+            onPress={() => setShowDatePicker(true)}
+            activeOpacity={0.7}
+          >
+            <Text style={{ color: textColor }}>
+              {formatDate(form.date)}
+            </Text>
+
+            <Ionicons
+              name="calendar"
+              size={20}
+              color={primaryColor}
+            />
+          </TouchableOpacity>
+
+          {showDatePicker && (
+            <DateTimePicker
+              value={
+                form.date instanceof Date
+                  ? form.date
+                  : new Date()
+              }
+              mode="date"
+              display="default"
+              onChange={(_event, date) => {
+                setShowDatePicker(false);
+
+                if (date) {
+                  onChange({
+                    ...form,
+                    date,
+                  });
+                }
+              }}
+            />
+          )}
 
           {/* TUTAR */}
           <Text
@@ -335,6 +492,7 @@ export default function CrossWalletTransferModal({
               Transferi Başlat
             </Text>
           </TouchableOpacity>
+          </ScrollView>
         </View>
       </View>
     </Modal>
@@ -354,6 +512,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 30,
     padding: 25,
     paddingBottom: 40,
+    maxHeight: '90%',
   },
 
   header: {
@@ -392,6 +551,12 @@ const styles = StyleSheet.create({
     padding: 15,
     borderRadius: 12,
     marginBottom: 15,
+  },
+
+  dateButton: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
   },
 
   descriptionInput: {

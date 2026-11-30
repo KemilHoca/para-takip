@@ -11,7 +11,29 @@ import type {
 
 import {
   formatDate,
+  getTransactionTime,
 } from '../utils/date';
+
+// Arama metnini Türkçe karakterlere duyarsız hâle getirir:
+// "İstanbul", "istanbul", "ISTANBUL" birbirini bulur; "çiçek"
+// aranırken "cicek" yazmak da yeterlidir.
+// Standart toLowerCase "İ" harfini "i̇" (noktalı iki karakter)
+// yapar; bu yüzden dönüşüm elle yapılır.
+const TURKISH_FOLD: Record<string, string> = {
+  ç: 'c',
+  ğ: 'g',
+  ı: 'i',
+  ö: 'o',
+  ş: 's',
+  ü: 'u',
+};
+
+export const normalizeSearch = (text: string): string =>
+  text
+    .replace(/İ/g, 'i')
+    .toLowerCase()
+    .replace(/̇/g, '')
+    .replace(/[çğıöşü]/g, char => TURKISH_FOLD[char]);
 
 interface UseTransactionFilterParams {
   transactions: Transaction[];
@@ -48,25 +70,38 @@ export default function useTransactionFilter({
   sortOption,
 }: UseTransactionFilterParams): UseTransactionFilterResult {
   return useMemo(() => {
+    // Listedeki sıra, aynı dakikadaki işlemlerde hangisinin
+    // sonra eklendiğini gösterir (önde olan daha yeni).
+    const insertionOrder = new Map(
+      transactions.map((transaction, index) => [
+        transaction.id,
+        index,
+      ])
+    );
+
     let filteredTransactions = [
       ...transactions,
     ];
 
     // ARAMA
     if (searchQuery) {
-      const query =
-        searchQuery.toLowerCase();
+      const query = normalizeSearch(
+        searchQuery.trim()
+      );
 
       filteredTransactions =
         filteredTransactions.filter(
           transaction => {
-            const searchableText = `
+            const searchableText = normalizeSearch(`
               ${transaction.txName || ''}
               ${transaction.category || ''}
               ${transaction.placeName || ''}
               ${transaction.description || ''}
+              ${(transaction.products || [])
+                .map(product => product.name)
+                .join(' ')}
               ${transaction.amount}
-            `.toLowerCase();
+            `);
 
             return searchableText.includes(
               query
@@ -166,8 +201,11 @@ export default function useTransactionFilter({
           if (
             sortOption === 'default'
           ) {
-            return b.time.localeCompare(
-              a.time
+            return (
+              getTransactionTime(b) -
+                getTransactionTime(a) ||
+              (insertionOrder.get(a.id) ?? 0) -
+                (insertionOrder.get(b.id) ?? 0)
             );
           }
 
@@ -177,7 +215,8 @@ export default function useTransactionFilter({
             return (
               a.category || ''
             ).localeCompare(
-              b.category || ''
+              b.category || '',
+              'tr-TR'
             );
           }
 
@@ -187,7 +226,8 @@ export default function useTransactionFilter({
             return (
               b.category || ''
             ).localeCompare(
-              a.category || ''
+              a.category || '',
+              'tr-TR'
             );
           }
 
@@ -197,7 +237,8 @@ export default function useTransactionFilter({
             return (
               a.txName || ''
             ).localeCompare(
-              b.txName || ''
+              b.txName || '',
+              'tr-TR'
             );
           }
 
@@ -207,7 +248,8 @@ export default function useTransactionFilter({
             return (
               b.txName || ''
             ).localeCompare(
-              a.txName || ''
+              a.txName || '',
+              'tr-TR'
             );
           }
 

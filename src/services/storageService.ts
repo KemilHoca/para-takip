@@ -7,6 +7,10 @@ import type {
 } from '../types/ui';
 
 import {
+  parseBackupInfo,
+  type BackupInfo,
+} from './backupReminderService';
+import {
   CURRENT_SCHEMA_VERSION,
   migrateWallets,
 } from './migrationService';
@@ -17,6 +21,7 @@ const STORAGE_KEYS = {
   appTheme: 'appTheme',
   customColors: 'customColors',
   schemaVersion: 'schemaVersion',
+  backupInfo: 'backupInfo',
 } as const;
 
 export interface StoredAppData {
@@ -75,10 +80,20 @@ export const loadAppData = async (): Promise<StoredAppData> => {
 
     appTheme,
 
-    customColors: savedCustomColors
-      ? JSON.parse(savedCustomColors)
-      : null,
+    // Tema renkleri bozulmuşsa varsayılana dönmek yeterli;
+    // cüzdan verisinin aksine kaybı önemli değildir.
+    customColors: parseOptionalJson(savedCustomColors),
   };
+};
+
+const parseOptionalJson = (value: string | null) => {
+  if (!value) return null;
+
+  try {
+    return JSON.parse(value);
+  } catch {
+    return null;
+  }
 };
 
 export const saveAppData = async (
@@ -96,4 +111,19 @@ export const saveAppData = async (
     [STORAGE_KEYS.customColors, JSON.stringify(customColors)],
     [STORAGE_KEYS.schemaVersion, String(CURRENT_SCHEMA_VERSION)],
   ]);
+};
+
+// Yedek bilgisi (son yedek tarihi, erteleme) cüzdan verisinden ayrı
+// tutulur ve yedek dosyasına yazılmaz: başka bir telefona geri
+// yüklenen yedek, o telefonun hatırlatmasını etkilememelidir.
+export const loadBackupInfo = async (): Promise<BackupInfo> => {
+  const saved = await AsyncStorage.getItem(STORAGE_KEYS.backupInfo);
+  return parseBackupInfo(parseOptionalJson(saved));
+};
+
+export const saveBackupInfo = async (info: BackupInfo): Promise<void> => {
+  await AsyncStorage.setItem(
+    STORAGE_KEYS.backupInfo,
+    JSON.stringify(info)
+  );
 };

@@ -1,12 +1,13 @@
 import type { Wallet } from '../types/wallet';
 
 import { normalizeAssets } from '../utils/assets';
+import { parseLegacyDateTime } from '../utils/date';
 
 // Kayıtlı verinin yapısı her değiştiğinde bu sayı bir artırılır
 // ve aşağıdaki MIGRATIONS listesine yeni bir adım eklenir.
 // Böylece eski sürümden gelen kullanıcıların verisi bozulmadan
 // yeni yapıya taşınır.
-export const CURRENT_SCHEMA_VERSION = 1;
+export const CURRENT_SCHEMA_VERSION = 2;
 
 type Migration = (wallets: any[]) => any[];
 
@@ -38,6 +39,22 @@ const MIGRATIONS: Record<number, Migration> = {
         }),
       };
     }),
+
+  // 1 → 2: İşlemlere ISO biçiminde "timestamp" alanı eklenir.
+  // Eski "gg.aa.yyyy" / "ss:dd" metinleri görüntüleme için kalır.
+  2: wallets =>
+    wallets.map(wallet => ({
+      ...wallet,
+      transactions: wallet.transactions.map((tx: any) => {
+        if (tx.timestamp) return tx;
+
+        const time = parseLegacyDateTime(tx.date, tx.time);
+
+        return time > 0
+          ? { ...tx, timestamp: new Date(time).toISOString() }
+          : tx;
+      }),
+    })),
 };
 
 export const migrateWallets = (

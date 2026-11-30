@@ -1,50 +1,52 @@
-# Welcome to your Expo app 👋
+# Panka — Kişisel Para Takibi
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Panka; nakit, banka hesapları, altın ve dolar varlıklarını cüzdan cüzdan takip eden bir mobil uygulamadır. Expo (SDK 54) ve React Native ile yazılmıştır. Bütün veriler telefonda saklanır; internet bağlantısı ya da hesap gerekmez.
 
-## Get started
+## Özellikler
 
-1. Install dependencies
+- **Birden çok cüzdan:** Her cüzdanın kendi nakdi, banka hesapları, altını (gram) ve doları vardır.
+- **İşlemler:** Gelir, gider, sepetli alışveriş (ürün ürün), hesaplar arası aktarım, altın/dolar alışı, bozdurma ve altın/dolarla doğrudan ödeme.
+- **Cüzdanlar arası transfer:** Hedef cüzdanda nakde ya da bir banka hesabına, istenen tarihte.
+- **Kalan bakiye:** Her işlem, o anki hesap bakiyesini gösterir. Geçmiş tarihli işlem eklenince ya da bir işlem silinince sonraki bakiyeler kendiliğinden düzelir.
+- **Güvenli silme ve düzenleme:** Bir hesabı eksiye düşürecek silme ve düzenlemelere izin verilmez.
+- **Arama, filtre ve sıralama:** Türkçe karakterlere duyarsız arama; kategori, hesap türü ve tarihe göre filtre.
+- **Yedekleme:** Bütün veriler tek bir `.json` dosyasına aktarılıp geri yüklenebilir (yan menü → Veriler). Son yedek 30 günü geçince uygulama hatırlatır.
+- **Tema:** Sistem, açık, koyu ve renkleri seçilebilen özel tema.
 
-   ```bash
-   npm install
-   ```
-
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+## Geliştirme
 
 ```bash
-npm run reset-project
+npm install
+npx expo start
 ```
 
-This command will move the starter code to the **app-example** directory and create a blank **app** directory where you can start developing.
+| Komut | Ne yapar |
+| --- | --- |
+| `npm start` | Geliştirme sunucusunu başlatır |
+| `npm test` | Birim testlerini çalıştırır (Jest) |
+| `npm run lint` | ESLint kontrolü |
+| `npx tsc --noEmit` | TypeScript tip kontrolü |
 
-## Learn more
+APK almak için: `eas build --profile preview --platform android`
 
-To learn more about developing your project with Expo, look at the following resources:
+## Klasör yapısı
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+```
+app/index.tsx          Tek ekranlı uygulamanın giriş noktası (Expo Router)
+src/
+  components/          Ekran parçaları ve pencereler (common, transaction, wallet)
+  screens/             Tam ekran sayfalar (cüzdan kurulumu, veri hatası)
+  hooks/               Durum yönetimi (useAppData, useFilterState, useThemeColors…)
+  services/            İş kuralları: işlemler, doğrulama, kalan bakiye, yedekleme, depolama
+  utils/               Tutar biçimlendirme, tarih, kimlik üretimi
+  constants/ types/    Kategoriler, renkler ve TypeScript tipleri
+__tests__/             Servislerin birim testleri
+```
 
-## Join the community
+Para hesaplayan bütün kurallar `src/services/` altındadır ve React'tan bağımsız, saf fonksiyonlardır; bu sayede `__tests__/` altında doğrudan test edilirler.
 
-Join our community of developers creating universal apps.
+Sürümlerde nelerin değiştiği: [CHANGELOG.md](CHANGELOG.md)
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+## Veri sürümleri
+
+Kayıtlı verinin yapısı değiştiğinde `src/services/migrationService.ts` içindeki `CURRENT_SCHEMA_VERSION` bir artırılır ve yeni bir geçiş adımı eklenir. Eski sürümden gelen kullanıcıların verisi ve eski yedek dosyaları bu adımlardan geçirilerek yeni yapıya taşınır.

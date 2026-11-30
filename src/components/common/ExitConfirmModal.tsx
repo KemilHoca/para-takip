@@ -38,7 +38,9 @@ export default function ExitConfirmModal({
       visible={visible}
       animationType="fade"
       transparent={true}
-      onRequestClose={onConfirm}
+      // Uyarı açıkken geri tuşu uyarıyı kapatır (Android'deki
+      // standart davranış); uygulamadan yalnızca butonla çıkılır.
+      onRequestClose={onCancel}
     >
       <View style={styles.overlay}>
         <View

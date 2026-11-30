@@ -7,7 +7,7 @@ import {
   ScrollView,
   Modal,
   StyleSheet,
-  Dimensions,
+  useWindowDimensions,
   Platform,
   StatusBar,
 } from 'react-native';
@@ -15,7 +15,8 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 
 import type { Wallet } from '../../types/wallet';
-import type { AppTheme } from '../../types/ui';
+import type { AppTheme, CustomColors } from '../../types/ui';
+import { COLORS } from '../../constants/colors';
 
 interface WalletDrawerProps {
   visible: boolean;
@@ -27,6 +28,7 @@ interface WalletDrawerProps {
   hasTransferTargets: boolean;
 
   appTheme: AppTheme;
+  customColors: CustomColors;
 
   backgroundColor: string;
   cardColor: string;
@@ -49,20 +51,24 @@ interface WalletDrawerProps {
   onCreateWallet: () => void;
 
   onThemeChange: (theme: AppTheme) => void;
-}
 
-const { height } = Dimensions.get('window');
+  onCustomColorsChange: (colors: CustomColors) => void;
+
+  onExportBackup: () => void;
+
+  onImportBackup: () => void;
+}
 
 const STATUSBAR_HEIGHT =
   Platform.OS === 'android'
     ? StatusBar.currentHeight || 0
     : 0;
 
-const THEME_OPTIONS: AppTheme[] = [
-  'system',
-  'light',
-  'dark',
-  'custom',
+const THEME_OPTIONS: { value: AppTheme; label: string }[] = [
+  { value: 'system', label: 'Sistem' },
+  { value: 'light', label: 'Açık' },
+  { value: 'dark', label: 'Koyu' },
+  { value: 'custom', label: 'Özel' },
 ];
 
 export default function WalletDrawer({
@@ -75,6 +81,7 @@ export default function WalletDrawer({
   hasTransferTargets,
 
   appTheme,
+  customColors,
 
   backgroundColor,
   cardColor,
@@ -90,7 +97,57 @@ export default function WalletDrawer({
   onOpenTransfer,
   onCreateWallet,
   onThemeChange,
+  onCustomColorsChange,
+  onExportBackup,
+  onImportBackup,
 }: WalletDrawerProps) {
+  // Ekran yüksekliği bileşen içinde okunur; dosya yüklenirken
+  // okunursa web'de 0 gelir ve ekran döndürülünce güncellenmez.
+  const { height } = useWindowDimensions();
+
+  // Özel temada seçilebilen renkler; seçili olan beyaz çerçeveyle
+  // ve onay işaretiyle gösterilir.
+  const renderSwatchRow = (
+    title: string,
+    options: { id: string; color: string }[],
+    selected: string,
+    onSelect: (color: string) => void
+  ) => (
+    <View style={styles.swatchRow}>
+      <Text style={[styles.swatchTitle, { color: textColor }]}>
+        {title}
+      </Text>
+
+      <View style={styles.swatchList}>
+        {options.map(option => {
+          const isSelected =
+            option.color.toLowerCase() === selected.toLowerCase();
+
+          return (
+            <TouchableOpacity
+              key={option.id}
+              style={[
+                styles.swatch,
+                {
+                  backgroundColor: option.color,
+                  borderColor: isSelected ? textColor : borderColor,
+                  borderWidth: isSelected ? 2 : 1,
+                },
+              ]}
+              onPress={() => onSelect(option.color)}
+              activeOpacity={0.7}
+              accessibilityLabel={`${title}: ${option.color}`}
+            >
+              {isSelected && (
+                <Ionicons name="checkmark" size={18} color="#FFF" />
+              )}
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+    </View>
+  );
+
   const handleRequestClose = () => {
     if (showWalletOptions) {
       onToggleWalletOptions();
@@ -130,7 +187,7 @@ export default function WalletDrawer({
           </Text>
 
           <ScrollView
-            style={styles.walletList}
+            style={[styles.walletList, { maxHeight: height * 0.4 }]}
           >
             {wallets.map(wallet => {
               const isActive =
@@ -369,7 +426,7 @@ export default function WalletDrawer({
           </Text>
 
           <View style={styles.themeContainer}>
-            {THEME_OPTIONS.map(theme => {
+            {THEME_OPTIONS.map(({ value: theme, label }) => {
               const isSelected =
                 appTheme === theme;
 
@@ -399,12 +456,86 @@ export default function WalletDrawer({
                       fontSize: 12,
                     }}
                   >
-                    {theme.toUpperCase()}
+                    {label}
                   </Text>
                 </TouchableOpacity>
               );
             })}
           </View>
+
+          {appTheme === 'custom' && (
+            <View style={styles.customColors}>
+              {renderSwatchRow(
+                'Arka Plan',
+                COLORS.customBgs,
+                customColors.bg,
+                bg => onCustomColorsChange({ ...customColors, bg })
+              )}
+
+              {renderSwatchRow(
+                'Vurgu Rengi',
+                COLORS.customBtns,
+                customColors.btn,
+                btn => onCustomColorsChange({ ...customColors, btn })
+              )}
+            </View>
+          )}
+
+          <View
+            style={[
+              styles.divider,
+              styles.sectionDivider,
+              {
+                backgroundColor:
+                  borderColor,
+              },
+            ]}
+          />
+
+          <Text
+            style={[
+              styles.themeTitle,
+              {
+                color: textColor,
+              },
+            ]}
+          >
+            Veriler
+          </Text>
+
+          <TouchableOpacity
+            style={styles.optionRow}
+            onPress={onExportBackup}
+            activeOpacity={0.7}
+          >
+            <Ionicons
+              name="cloud-upload-outline"
+              size={20}
+              color={textColor}
+              style={styles.optionIcon}
+            />
+
+            <Text style={{ color: textColor }}>
+              Yedekle (Dışa Aktar)
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.optionRow}
+            onPress={onImportBackup}
+            activeOpacity={0.7}
+          >
+            <Ionicons
+              name="cloud-download-outline"
+              size={20}
+              color={textColor}
+              style={styles.optionIcon}
+            />
+
+            <Text style={{ color: textColor }}>
+              Yedekten Geri Yükle
+            </Text>
+          </TouchableOpacity>
         </View>
 
         <TouchableOpacity
@@ -436,7 +567,6 @@ const styles = StyleSheet.create({
 
   walletList: {
     flexGrow: 0,
-    maxHeight: height * 0.4,
     marginVertical: 10,
   },
 
@@ -508,6 +638,10 @@ const styles = StyleSheet.create({
     marginBottom: 20,
   },
 
+  sectionDivider: {
+    marginTop: 20,
+  },
+
   themeTitle: {
     fontSize: 18,
     fontWeight: 'bold',
@@ -523,6 +657,33 @@ const styles = StyleSheet.create({
   themeButton: {
     padding: 10,
     borderRadius: 10,
+  },
+
+  customColors: {
+    marginTop: 15,
+    gap: 12,
+  },
+
+  swatchRow: {
+    gap: 8,
+  },
+
+  swatchTitle: {
+    fontSize: 13,
+  },
+
+  swatchList: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+
+  swatch: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+
+    justifyContent: 'center',
+    alignItems: 'center',
   },
 
   closeArea: {

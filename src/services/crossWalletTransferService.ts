@@ -3,7 +3,12 @@ import type { Transaction } from '../types/transaction';
 import type { CrossWalletTransferForm } from '../types/transferForm';
 
 import { parseAmount } from '../utils/currency';
-import { formatDate, formatTime } from '../utils/date';
+import {
+  combineDateAndTime,
+  formatDate,
+  formatTime,
+} from '../utils/date';
+import { insertTransactions } from './runningBalanceService';
 import { generateId } from '../utils/id';
 import { normalizeAssets } from '../utils/assets';
 
@@ -118,17 +123,34 @@ export const createCrossWalletTransfer = (
     sourceAssets.cash -= amount;
   }
 
-  // Şu anki uygulama davranışını koruyoruz:
-  // hedef cüzdana gelen para nakde ekleniyor.
-  targetAssets.cash += amount;
+  // Hedef cüzdanda seçilen hesaba ekle
+  if (form.toAsset === 'bank') {
+    const targetBank = targetAssets.banks.find(
+      (bank: { id: string }) => bank.id === form.toBankId
+    );
+
+    if (!targetBank) {
+      return {
+        success: false,
+        error: 'Hedef cüzdandaki banka hesabı bulunamadı.',
+      };
+    }
+
+    targetBank.amount += amount;
+  } else {
+    targetAssets.cash += amount;
+  }
 
   normalizeAssets(sourceAssets);
   normalizeAssets(targetAssets);
 
+  // Seçilen gün, şu anki saatle birleştirilir.
   const now = new Date();
+  const day = form.date ?? now;
 
-  const date = formatDate(now);
+  const date = formatDate(day);
   const time = formatTime(now);
+  const timestamp = combineDateAndTime(day, now);
 
   const groupId = generateId();
 
@@ -152,6 +174,7 @@ export const createCrossWalletTransfer = (
     amount,
     date,
     time,
+    timestamp,
 
     remainingBalance:
       form.fromAsset === 'bank'
@@ -167,9 +190,12 @@ export const createCrossWalletTransfer = (
     groupId,
 
     type: 'gelir',
-    assetType: 'cash',
+    assetType: form.toAsset,
 
-    selectedBankId: null,
+    selectedBankId:
+      form.toAsset === 'bank'
+        ? form.toBankId
+        : null,
 
     category: 'Cüzdan Transferi',
 
@@ -179,8 +205,15 @@ export const createCrossWalletTransfer = (
     amount,
     date,
     time,
+    timestamp,
 
-    remainingBalance: targetAssets.cash,
+    remainingBalance:
+      form.toAsset === 'bank'
+        ? targetAssets.banks.find(
+            (bank: { id: string }) =>
+              bank.id === form.toBankId
+          )?.amount ?? 0
+        : targetAssets.cash,
   };
 
   const updatedWallets = wallets.map(wallet => {
@@ -188,10 +221,10 @@ export const createCrossWalletTransfer = (
       return {
         ...wallet,
         assets: sourceAssets,
-        transactions: [
-          sourceTransaction,
-          ...wallet.transactions,
-        ],
+        transactions: insertTransactions(
+          wallet.transactions,
+          [sourceTransaction]
+        ),
       };
     }
 
@@ -199,10 +232,10 @@ export const createCrossWalletTransfer = (
       return {
         ...wallet,
         assets: targetAssets,
-        transactions: [
-          targetTransaction,
-          ...wallet.transactions,
-        ],
+        transactions: insertTransactions(
+          wallet.transactions,
+          [targetTransaction]
+        ),
       };
     }
 

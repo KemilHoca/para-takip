@@ -37,8 +37,13 @@ export interface Transaction {
 
   exchangedTL?: number;
 
+  // Görüntüleme için "gg.aa.yyyy" ve "ss:dd" metinleri.
   date: string;
   time: string;
+
+  // İşlemin asıl zamanı (ISO 8601). Sıralama ve hesaplamalar
+  // bunu kullanır. Şema sürüm 2 öncesi kayıtlarda bulunmayabilir.
+  timestamp?: string;
 
   remainingBalance?: number;
 }

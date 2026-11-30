@@ -28,6 +28,12 @@ interface TransactionListProps {
 
   searchQuery: string;
 
+  // Cüzdanda hiç işlem var mı; yoksa ilk işlem için yol gösterilir.
+  hasTransactions: boolean;
+
+  // Arama ya da filtre listeyi daraltıyor mu.
+  hasActiveFilters: boolean;
+
   backgroundColor: string;
   cardColor: string;
   textColor: string;
@@ -37,6 +43,7 @@ interface TransactionListProps {
   onSearchChange: (text: string) => void;
   onClearSearch: () => void;
   onFilterPress: () => void;
+  onClearAllFilters: () => void;
 
   onTransactionPress: (
     transaction: Transaction
@@ -50,6 +57,8 @@ export default function TransactionList({
   assets,
 
   searchQuery,
+  hasTransactions,
+  hasActiveFilters,
 
   backgroundColor,
   cardColor,
@@ -60,6 +69,7 @@ export default function TransactionList({
   onSearchChange,
   onClearSearch,
   onFilterPress,
+  onClearAllFilters,
   onTransactionPress,
 }: TransactionListProps) {
   return (
@@ -146,16 +156,55 @@ export default function TransactionList({
         }
       >
         {sortedDates.length === 0 ? (
-          <Text
-            style={[
-              styles.emptyText,
-              {
-                color: subTextColor,
-              },
-            ]}
-          >
-            İşlem bulunamadı.
-          </Text>
+          !hasTransactions ? (
+            <View style={styles.emptyState}>
+              <Ionicons
+                name="receipt-outline"
+                size={48}
+                color={subTextColor}
+              />
+
+              <Text style={[styles.emptyTitle, { color: textColor }]}>
+                Henüz işlem yok
+              </Text>
+
+              <Text style={[styles.emptyText, { color: subTextColor }]}>
+                İlk işlemini eklemek için sağ üstteki{' '}
+                <Text style={{ color: primaryColor, fontWeight: 'bold' }}>
+                  +
+                </Text>{' '}
+                butonuna dokun.
+              </Text>
+            </View>
+          ) : (
+            <View style={styles.emptyState}>
+              <Ionicons
+                name="search-outline"
+                size={48}
+                color={subTextColor}
+              />
+
+              <Text style={[styles.emptyTitle, { color: textColor }]}>
+                Sonuç bulunamadı
+              </Text>
+
+              <Text style={[styles.emptyText, { color: subTextColor }]}>
+                Aramana ya da filtrelerine uyan bir işlem yok.
+              </Text>
+
+              {hasActiveFilters && (
+                <TouchableOpacity
+                  style={[styles.clearButton, { borderColor: primaryColor }]}
+                  onPress={onClearAllFilters}
+                  activeOpacity={0.7}
+                >
+                  <Text style={{ color: primaryColor, fontWeight: 'bold' }}>
+                    Aramayı ve Filtreleri Temizle
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          )
         ) : (
           sortedDates.map(date => (
             <View key={date}>
@@ -247,9 +296,30 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
   },
 
+  emptyState: {
+    alignItems: 'center',
+    marginTop: 30,
+    paddingHorizontal: 20,
+  },
+
+  emptyTitle: {
+    fontSize: 17,
+    fontWeight: 'bold',
+    marginTop: 12,
+    marginBottom: 6,
+  },
+
   emptyText: {
     textAlign: 'center',
-    marginTop: 30,
+    lineHeight: 20,
+  },
+
+  clearButton: {
+    marginTop: 15,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    borderWidth: 1,
   },
 
   dateTitle: {

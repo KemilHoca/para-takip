@@ -14,11 +14,19 @@ import {
 } from '../utils/currency';
 
 import { generateId } from '../utils/id';
-import { normalizeAssets } from '../utils/assets';
+import {
+  findNegativeBalances,
+  negativeBalanceMessage,
+  normalizeAssets,
+} from '../utils/assets';
 
 export interface DeleteTransactionResult {
   assets: Assets;
   transactions: Transaction[];
+
+  // Silme sonrasında eksiye düşecek hesaplar. Boş değilse
+  // silme uygulanmamalıdır.
+  negativeAccounts: string[];
 }
 
 export const deleteTransaction = (
@@ -98,25 +106,38 @@ export const deleteTransaction = (
   return {
     assets: updatedAssets,
     transactions: updatedTransactions,
+    negativeAccounts: findNegativeBalances(
+      assets,
+      updatedAssets
+    ),
   };
 };
 
-export interface EditTransactionResult {
-  assets: Assets;
-  transactions: Transaction[];
-}
+export type EditTransactionResult =
+  | {
+      success: true;
+      assets: Assets;
+      transactions: Transaction[];
+    }
+  | {
+      success: false;
+      error: string;
+    };
 
 export const editTransaction = (
   editData: Transaction,
   assets: Assets,
   transactions: Transaction[]
-): EditTransactionResult | null => {
+): EditTransactionResult => {
   const oldTransaction = transactions.find(
     transaction => transaction.id === editData.id
   );
 
   if (!oldTransaction) {
-    return null;
+    return {
+      success: false,
+      error: 'Düzenlenecek işlem bulunamadı.',
+    };
   }
 
   const updatedAssets: Assets = JSON.parse(
@@ -138,7 +159,10 @@ export const editTransaction = (
   ) {
     // Hedef banka hesabı yoksa tutar hiçbir hesaba yazılmadan
     // kaybolurdu; bu durumda düzenlemeyi reddediyoruz.
-    return null;
+    return {
+      success: false,
+      error: 'Seçilen banka hesabı bulunamadı.',
+    };
   }
 
   if (accountChanged) {
@@ -185,6 +209,24 @@ export const editTransaction = (
     }
 
     normalizeAssets(updatedAssets);
+
+    // Gider bakiyesi yetmeyen bir hesaba, gelir ise o tutar
+    // harcanmış bir hesaptan taşınmamalı.
+    const negativeAccounts = findNegativeBalances(
+      assets,
+      updatedAssets
+    );
+
+    if (negativeAccounts.length > 0) {
+      return {
+        success: false,
+        error:
+          negativeBalanceMessage(negativeAccounts) +
+          (oldTransaction.type === 'gider'
+            ? ' Seçtiğiniz hesapta bu gider için yeterli bakiye yok.'
+            : ' Bu gelir eski hesapta harcanmış görünüyor.'),
+      };
+    }
   }
 
   const updatedTransactions =
@@ -206,6 +248,7 @@ export const editTransaction = (
     });
 
   return {
+    success: true,
     assets: updatedAssets,
     transactions: updatedTransactions,
   };
@@ -710,11 +753,28 @@ export const createExchangeSale = (
 // Cüzdanlar arası transferde aynı groupId'ye sahip ikinci işlem
 // hedef cüzdanda durur; yalnızca aktif cüzdandan silmek karşı
 // cüzdanın bakiyesini düzeltilmemiş bırakırdı.
+//
+// Silme bir hesabı eksiye düşürecekse (örn. silinen gelir
+// sonradan harcanmışsa) hiçbir cüzdan değiştirilmez ve hata
+// döndürülür.
+export type DeleteAcrossWalletsResult =
+  | {
+      success: true;
+      wallets: Wallet[];
+    }
+  | {
+      success: false;
+      error: string;
+    };
+
 export const deleteTransactionAcrossWallets = (
   wallets: Wallet[],
-  tx: Transaction
-): Wallet[] => {
-  return wallets.map(wallet => {
+  tx: Transaction,
+  activeWalletId?: string | null
+): DeleteAcrossWalletsResult => {
+  const problems: string[] = [];
+
+  const updatedWallets = wallets.map(wallet => {
     const isRelated = wallet.transactions.some(
       transaction =>
         tx.groupId
@@ -732,10 +792,36 @@ export const deleteTransactionAcrossWallets = (
       wallet.transactions
     );
 
+    if (result.negativeAccounts.length > 0) {
+      problems.push(
+        negativeBalanceMessage(
+          result.negativeAccounts,
+          wallet.id === activeWalletId
+            ? undefined
+            : wallet.name
+        )
+      );
+    }
+
     return {
       ...wallet,
       assets: result.assets,
       transactions: result.transactions,
     };
   });
+
+  if (problems.length > 0) {
+    return {
+      success: false,
+      error:
+        problems.join('\n') +
+        '\n\nBu tutar sonradan harcanmış ya da aktarılmış ' +
+        'görünüyor. Önce o işlemleri silin.',
+    };
+  }
+
+  return {
+    success: true,
+    wallets: updatedWallets,
+  };
 };

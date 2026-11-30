@@ -19,3 +19,53 @@ export const normalizeAssets = (assets: Assets): Assets => {
 
 export const cloneAssets = (assets: Assets): Assets =>
   JSON.parse(JSON.stringify(assets));
+
+// Bir değişiklik sonrasında eksiye düşen hesapların adlarını
+// döndürür. Yalnızca bu değişiklikle azalan hesaplar sayılır;
+// böylece eski sürümlerden kalma eksi bir bakiye, o hesabı
+// etkilemeyen işlemleri engellemez.
+export const findNegativeBalances = (
+  before: Assets,
+  after: Assets
+): string[] => {
+  const problems: string[] = [];
+
+  const check = (
+    label: string,
+    oldValue: number,
+    newValue: number
+  ) => {
+    if (newValue < 0 && newValue < oldValue) {
+      problems.push(label);
+    }
+  };
+
+  check('Nakit', before.cash, after.cash);
+  check('Altın', before.goldGrams, after.goldGrams);
+  check('Dolar', before.dollar, after.dollar);
+
+  after.banks.forEach(bank => {
+    const oldBank = before.banks.find(
+      item => item.id === bank.id
+    );
+
+    check(
+      bank.name || 'İsimsiz hesap',
+      oldBank?.amount ?? 0,
+      bank.amount
+    );
+  });
+
+  return problems;
+};
+
+export const negativeBalanceMessage = (
+  accounts: string[],
+  walletName?: string
+): string => {
+  const where = walletName
+    ? `"${walletName}" cüzdanındaki `
+    : '';
+
+  return `Bu işlem ${where}${accounts.join(', ')} bakiyesini eksiye düşürür.`;
+};

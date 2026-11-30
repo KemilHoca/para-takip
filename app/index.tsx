@@ -372,12 +372,18 @@ export default function App() {
   const executeDeleteTx = (
     tx: Transaction
   ) => {
-    setWallets(
-      deleteTransactionAcrossWallets(
-        wallets,
-        tx
-      )
+    const result = deleteTransactionAcrossWallets(
+      wallets,
+      tx,
+      activeWalletId
     );
+
+    if (!result.success) {
+      Alert.alert('İşlem silinemiyor', result.error);
+      return;
+    }
+
+    setWallets(result.wallets);
 
     setIsDetailsVisible(false);
     setSelectedTx(null);
@@ -417,10 +423,10 @@ export default function App() {
       transactions
     );
 
-    if (!result) {
+    if (!result.success) {
       Alert.alert(
-        'Hata',
-        'İşlem güncellenemedi: işlem veya seçilen banka hesabı bulunamadı.'
+        'İşlem güncellenemedi',
+        result.error
       );
       return;
     }

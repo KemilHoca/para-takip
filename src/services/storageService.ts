@@ -6,11 +6,17 @@ import type {
   CustomColors,
 } from '../types/ui';
 
+import {
+  CURRENT_SCHEMA_VERSION,
+  migrateWallets,
+} from './migrationService';
+
 const STORAGE_KEYS = {
   wallets: 'wallets',
   activeWalletId: 'activeWalletId',
   appTheme: 'appTheme',
   customColors: 'customColors',
+  schemaVersion: 'schemaVersion',
 } as const;
 
 export interface StoredAppData {
@@ -44,6 +50,14 @@ export const loadAppData = async (): Promise<StoredAppData> => {
     STORAGE_KEYS.customColors
   );
 
+  const savedSchemaVersion = await AsyncStorage.getItem(
+    STORAGE_KEYS.schemaVersion
+  );
+
+  // Sürüm bilgisi yoksa veri v0.0.9 veya öncesine aittir (sürüm 0).
+  const schemaVersion =
+    Number(savedSchemaVersion) || 0;
+
   const appTheme =
     savedTheme &&
     VALID_THEMES.includes(savedTheme as AppTheme)
@@ -51,9 +65,10 @@ export const loadAppData = async (): Promise<StoredAppData> => {
       : null;
 
   return {
-    wallets: savedWallets
-      ? JSON.parse(savedWallets)
-      : [],
+    wallets: migrateWallets(
+      savedWallets ? JSON.parse(savedWallets) : [],
+      schemaVersion
+    ),
 
     activeWalletId:
       savedActiveId || null,
@@ -72,23 +87,13 @@ export const saveAppData = async (
   appTheme: AppTheme,
   customColors: CustomColors
 ): Promise<void> => {
-  await AsyncStorage.setItem(
-    STORAGE_KEYS.wallets,
-    JSON.stringify(wallets)
-  );
-
-  await AsyncStorage.setItem(
-    STORAGE_KEYS.activeWalletId,
-    activeWalletId || ''
-  );
-
-  await AsyncStorage.setItem(
-    STORAGE_KEYS.appTheme,
-    appTheme
-  );
-
-  await AsyncStorage.setItem(
-    STORAGE_KEYS.customColors,
-    JSON.stringify(customColors)
-  );
+  // Tüm anahtarlar tek çağrıda yazılır; böylece cüzdanlar ile
+  // şema sürümü birbirinden kopuk kaydedilmez.
+  await AsyncStorage.multiSet([
+    [STORAGE_KEYS.wallets, JSON.stringify(wallets)],
+    [STORAGE_KEYS.activeWalletId, activeWalletId || ''],
+    [STORAGE_KEYS.appTheme, appTheme],
+    [STORAGE_KEYS.customColors, JSON.stringify(customColors)],
+    [STORAGE_KEYS.schemaVersion, String(CURRENT_SCHEMA_VERSION)],
+  ]);
 };

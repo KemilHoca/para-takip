@@ -5,6 +5,7 @@ import {
   parseAmount,
   parseAssetAmount,
 } from '../utils/currency';
+import { generateId } from '../utils/id';
 
 export const updateWalletById = (
   wallets: Wallet[],
@@ -31,14 +32,14 @@ export const createWallet = (
     dollar: parseAssetAmount(setupData.dollar),
 
     banks: validBanks.map(bank => ({
-      id: bank.id || Math.random().toString(),
+      id: bank.id || generateId(),
       name: bank.name,
       amount: parseAmount(bank.amount),
     })),
   };
 
   return {
-    id: Math.random().toString(),
+    id: generateId(),
     name: setupData.name,
     profilePic: 'person',
     assets,
@@ -59,7 +60,7 @@ export const createAssetsFromSetup = (
     dollar: parseAssetAmount(setupData.dollar),
 
     banks: validBanks.map(bank => ({
-      id: bank.id || Math.random().toString(),
+      id: bank.id || generateId(),
       name: bank.name,
       amount: parseAmount(bank.amount),
     })),
@@ -86,4 +87,28 @@ export const deleteWalletById = (
         ? updatedWallets[0].id
         : null,
   };
+};
+// Varlık düzenlemesinde kaldırılan (veya adı boşaltılan) banka
+// hesaplarından, hâlâ işlemlerde kullanılanların adlarını döndürür.
+// Bu hesaplar silinirse o işlemler silindiğinde bakiye geri
+// alınamaz; bu yüzden silmeye izin verilmez.
+export const findRemovedBanksInUse = (
+  oldAssets: Wallet['assets'],
+  newAssets: Wallet['assets'],
+  transactions: Wallet['transactions']
+): string[] => {
+  const keptBankIds = new Set(
+    newAssets.banks.map(bank => bank.id)
+  );
+
+  return oldAssets.banks
+    .filter(
+      bank =>
+        !keptBankIds.has(bank.id) &&
+        transactions.some(
+          transaction =>
+            transaction.selectedBankId === bank.id
+        )
+    )
+    .map(bank => bank.name || 'İsimsiz hesap');
 };

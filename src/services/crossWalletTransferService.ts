@@ -4,6 +4,8 @@ import type { CrossWalletTransferForm } from '../types/transferForm';
 
 import { parseAmount } from '../utils/currency';
 import { formatDate, formatTime } from '../utils/date';
+import { generateId } from '../utils/id';
+import { normalizeAssets } from '../utils/assets';
 
 export type CrossWalletTransferResult =
   | {
@@ -120,15 +122,18 @@ export const createCrossWalletTransfer = (
   // hedef cüzdana gelen para nakde ekleniyor.
   targetAssets.cash += amount;
 
+  normalizeAssets(sourceAssets);
+  normalizeAssets(targetAssets);
+
   const now = new Date();
 
   const date = formatDate(now);
   const time = formatTime(now);
 
-  const groupId = Math.random().toString();
+  const groupId = generateId();
 
   const sourceTransaction: Transaction = {
-    id: Math.random().toString(),
+    id: generateId(),
     groupId,
 
     type: 'gider',
@@ -158,7 +163,7 @@ export const createCrossWalletTransfer = (
   };
 
   const targetTransaction: Transaction = {
-    id: Math.random().toString(),
+    id: generateId(),
     groupId,
 
     type: 'gelir',

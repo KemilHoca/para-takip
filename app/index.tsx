@@ -12,9 +12,10 @@ import {
   createWallet,
   createAssetsFromSetup,
   deleteWalletById,
+  findRemovedBanksInUse,
 } from '../src/services/walletService';
 import {
-  deleteTransaction,
+  deleteTransactionAcrossWallets,
   editTransaction,
   createStandardTransaction,
   createAccountTransfer,
@@ -65,6 +66,7 @@ import type {
 import {
   formatAmount,
   formatAssetAmount,
+  toInputAmount,
 } from '../src/utils/currency';
 import {
   createInitialTransactionForm,
@@ -256,6 +258,22 @@ export default function App() {
       const newAssets =
         createAssetsFromSetup(setupData);
 
+      const banksInUse = findRemovedBanksInUse(
+        assets,
+        newAssets,
+        transactions
+      );
+
+      if (banksInUse.length > 0) {
+        Alert.alert(
+          'Hesap silinemiyor',
+          `${banksInUse.join(', ')} hesabına bağlı işlemler var. ` +
+            'Hesabı silmek için önce bu işlemleri silin. ' +
+            'Hesabın adını boş bıraktıysanız bir ad girin.'
+        );
+        return;
+      }
+
       updateActiveWallet({
         assets: newAssets,
       });
@@ -327,9 +345,23 @@ export default function App() {
   const promptDeleteTx = (
     tx: Transaction
   ) => {
+    const isCrossWallet =
+      !!tx.groupId &&
+      wallets.some(
+        wallet =>
+          wallet.id !== activeWalletId &&
+          wallet.transactions.some(
+            item => item.groupId === tx.groupId
+          )
+      );
+
+    const message = isCrossWallet
+      ? "Bu bir cüzdanlar arası transfer. Silerseniz diğer cüzdandaki karşılık işlem de silinecek ve her iki cüzdanın bakiyesi geri alınacaktır."
+      : "Bu işlemi silmek istediğinize emin misiniz? Yapılan bakiye değişikliği geri alınacaktır.";
+
     Alert.alert(
       "İşlemi Sil",
-      "Bu işlemi silmek istediğinize emin misiniz? Yapılan bakiye değişikliği geri alınacaktır.",
+      message,
       [
         { text: "İptal", style: "cancel" },
         { text: "Evet, Sil", style: "destructive", onPress: () => executeDeleteTx(tx) }
@@ -340,16 +372,12 @@ export default function App() {
   const executeDeleteTx = (
     tx: Transaction
   ) => {
-    const result = deleteTransaction(
-      tx,
-      assets,
-      transactions
+    setWallets(
+      deleteTransactionAcrossWallets(
+        wallets,
+        tx
+      )
     );
-
-    updateActiveWallet({
-      assets: result.assets,
-      transactions: result.transactions,
-    });
 
     setIsDetailsVisible(false);
     setSelectedTx(null);
@@ -392,7 +420,7 @@ export default function App() {
     if (!result) {
       Alert.alert(
         'Hata',
-        'Düzenlenecek işlem bulunamadı.'
+        'İşlem güncellenemedi: işlem veya seçilen banka hesabı bulunamadı.'
       );
       return;
     }
@@ -804,19 +832,19 @@ export default function App() {
             name: wallet.name,
 
             cash:
-              wallet.assets.cash.toString(),
+              toInputAmount(wallet.assets.cash),
 
             goldGrams:
-              wallet.assets.goldGrams.toString(),
+              toInputAmount(wallet.assets.goldGrams),
 
             dollar:
-              wallet.assets.dollar.toString(),
+              toInputAmount(wallet.assets.dollar),
 
             banks: wallet.assets.banks.map(
               bank => ({
                 ...bank,
                 amount:
-                  bank.amount.toString(),
+                  toInputAmount(bank.amount),
               })
             ),
 

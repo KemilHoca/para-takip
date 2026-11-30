@@ -12,6 +12,8 @@ import {
 
 import { Ionicons } from '@expo/vector-icons';
 
+import { generateId } from '../utils/id';
+
 import type {
   WalletSetupForm,
 } from '../types/walletForm';
@@ -122,7 +124,7 @@ export default function WalletSetupScreen({
       banks: [
         ...form.banks,
         {
-          id: Math.random().toString(),
+          id: generateId(),
           name: '',
           amount: '',
         },

@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 
 import type { NewTransactionForm } from '../../../types/transactionForm';
+import { generateId } from '../../../utils/id';
 
 interface NewTransactionCartDetailsProps {
   form: NewTransactionForm;
@@ -61,7 +62,7 @@ export default function NewTransactionCartDetails({
       products: [
         ...form.products,
         {
-          id: Math.random().toString(),
+          id: generateId(),
           name: '',
           price: '',
         },

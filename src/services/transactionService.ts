@@ -1,6 +1,7 @@
 import type { Assets } from '../types/assets';
 import type { Transaction } from '../types/transaction';
 import type { NewTransactionForm } from '../types/transactionForm';
+import type { Wallet } from '../types/wallet';
 
 import {
   formatDate,
@@ -11,6 +12,9 @@ import {
   parseAssetAmount,
   parseAmount,
 } from '../utils/currency';
+
+import { generateId } from '../utils/id';
+import { normalizeAssets } from '../utils/assets';
 
 export interface DeleteTransactionResult {
   assets: Assets;
@@ -79,6 +83,8 @@ export const deleteTransaction = (
     }
   });
 
+  normalizeAssets(updatedAssets);
+
   const idsToRemove = new Set(
     txsToRemove.map(transaction => transaction.id)
   );
@@ -123,6 +129,18 @@ export const editTransaction = (
     oldTransaction.assetType !== editData.assetType ||
     oldTransaction.selectedBankId !== editData.selectedBankId;
 
+  if (
+    accountChanged &&
+    editData.assetType === 'bank' &&
+    !updatedAssets.banks.some(
+      bank => bank.id === editData.selectedBankId
+    )
+  ) {
+    // Hedef banka hesabı yoksa tutar hiçbir hesaba yazılmadan
+    // kaybolurdu; bu durumda düzenlemeyi reddediyoruz.
+    return null;
+  }
+
   if (accountChanged) {
     // Önce eski işlemin bakiye etkisini geri al
     const reverseModifier =
@@ -165,6 +183,8 @@ export const editTransaction = (
         newBank.amount += applyModifier;
       }
     }
+
+    normalizeAssets(updatedAssets);
   }
 
   const updatedTransactions =
@@ -252,8 +272,20 @@ export const createStandardTransaction = (
     remainingBalance = bank.amount;
   }
 
+  normalizeAssets(updatedAssets);
+  remainingBalance =
+    form.assetType === 'cash'
+      ? updatedAssets.cash
+      : form.assetType === 'gold'
+        ? updatedAssets.goldGrams
+        : form.assetType === 'dollar'
+          ? updatedAssets.dollar
+          : updatedAssets.banks.find(
+              item => item.id === form.selectedBankId
+            )?.amount ?? 0;
+
   const transaction: Transaction = {
-    id: Math.random().toString(),
+    id: generateId(),
 
     type: form.type,
     assetType: form.assetType,
@@ -313,7 +345,7 @@ export const createAccountTransfer = (
     JSON.stringify(assets)
   );
 
-  const groupId = Math.random().toString();
+  const groupId = generateId();
 
   // Kaynak hesaptan düş
   if (form.transferFrom === 'cash') {
@@ -345,11 +377,13 @@ export const createAccountTransfer = (
     targetBank.amount += amount;
   }
 
+  normalizeAssets(updatedAssets);
+
   const date = formatDate(form.date);
   const time = formatTime(form.time);
 
   const outgoingTransaction: Transaction = {
-    id: Math.random().toString(),
+    id: generateId(),
     groupId,
 
     type: 'gider',
@@ -384,7 +418,7 @@ export const createAccountTransfer = (
   };
 
   const incomingTransaction: Transaction = {
-    id: Math.random().toString(),
+    id: generateId(),
     groupId,
 
     type: 'gelir',
@@ -454,7 +488,7 @@ export const createInvestmentPurchase = (
   const receivedAmount =
     parseAssetAmount(form.investAmount);
 
-  const groupId = Math.random().toString();
+  const groupId = generateId();
 
   // TL kaynağından tutarı düş
   if (form.assetType === 'cash') {
@@ -482,11 +516,13 @@ export const createInvestmentPurchase = (
     updatedAssets.dollar += receivedAmount;
   }
 
+  normalizeAssets(updatedAssets);
+
   const date = formatDate(form.date);
   const time = formatTime(form.time);
 
   const outgoingTransaction: Transaction = {
-    id: Math.random().toString(),
+    id: generateId(),
     groupId,
 
     type: 'gider',
@@ -518,7 +554,7 @@ export const createInvestmentPurchase = (
   };
 
   const incomingTransaction: Transaction = {
-    id: Math.random().toString(),
+    id: generateId(),
     groupId,
 
     type: 'gelir',
@@ -574,7 +610,7 @@ export const createExchangeSale = (
     return null;
   }
 
-  const groupId = Math.random().toString();
+  const groupId = generateId();
 
   // Satılan yatırım varlığını düş
   if (form.assetType === 'gold') {
@@ -598,11 +634,13 @@ export const createExchangeSale = (
     bank.amount += tlGained;
   }
 
+  normalizeAssets(updatedAssets);
+
   const date = formatDate(form.date);
   const time = formatTime(form.time);
 
   const assetOutgoingTransaction: Transaction = {
-    id: Math.random().toString(),
+    id: generateId(),
     groupId,
 
     type: 'gider',
@@ -625,7 +663,7 @@ export const createExchangeSale = (
   };
 
   const tlIncomingTransaction: Transaction = {
-    id: Math.random().toString(),
+    id: generateId(),
     groupId,
 
     type: 'gelir',
@@ -666,4 +704,38 @@ export const createExchangeSale = (
       tlIncomingTransaction,
     ],
   };
+};
+
+// Bir işlemi, bağlı olduğu tüm cüzdanlardan siler.
+// Cüzdanlar arası transferde aynı groupId'ye sahip ikinci işlem
+// hedef cüzdanda durur; yalnızca aktif cüzdandan silmek karşı
+// cüzdanın bakiyesini düzeltilmemiş bırakırdı.
+export const deleteTransactionAcrossWallets = (
+  wallets: Wallet[],
+  tx: Transaction
+): Wallet[] => {
+  return wallets.map(wallet => {
+    const isRelated = wallet.transactions.some(
+      transaction =>
+        tx.groupId
+          ? transaction.groupId === tx.groupId
+          : transaction.id === tx.id
+    );
+
+    if (!isRelated) {
+      return wallet;
+    }
+
+    const result = deleteTransaction(
+      tx,
+      wallet.assets,
+      wallet.transactions
+    );
+
+    return {
+      ...wallet,
+      assets: result.assets,
+      transactions: result.transactions,
+    };
+  });
 };
